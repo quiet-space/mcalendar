@@ -1,11 +1,12 @@
--- MCalendar 스키마 (PostgreSQL 18)
--- 근거: docs/7-erd.md 0.3. 규칙 ID(AU, CA, EV, RE, SH, D 등)의 뜻은 docs의 문서를 따른다.
+-- MCalendar 스키마 (PostgreSQL 17)
+-- 근거: docs/7-erd.md 0.5. 규칙 ID(AU, CA, EV, RE, SH, D 등)의 뜻은 docs의 문서를 따른다.
 --
--- 빈 데이터베이스에서 한 번만 실행한다. 이미 있는 테이블은 지우지 않고 오류로 멈춘다.
+-- 저장소의 최상위 폴더에서 실행한다. 빈 데이터베이스에서 한 번만 실행한다. 이미 있는 테이블은 지우지 않고 오류로 멈춘다.
 --   createdb --encoding=UTF8 --template=template0 mcalendar
---   psql -d mcalendar -v ON_ERROR_STOP=1 -f docs/schema.sql
+--   psql -d mcalendar -v ON_ERROR_STOP=1 -f backend/src/infrastructure/postgres/schema.sql
 
 BEGIN;
+SET LOCAL client_encoding = 'UTF8'; -- 한국어 Windows의 터미널에서 psql은 UHC로 읽는다
 
 CREATE TABLE users (
   id            integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

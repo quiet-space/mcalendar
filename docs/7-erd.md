@@ -2,10 +2,10 @@
 
 | 현재 버전 | 최종 수정일 | 상태 |
 |---|---|---|
-| 0.3 | 2026-12-30 | 초안 ([변경 이력](#9-변경-이력)) |
+| 0.5 | 2026-12-30 | 초안 ([변경 이력](#9-변경-이력)) |
 
-> 근거 문서: [도메인 정의서 0.13](1-domain-definition.md), [PRD 0.11](2-prd.md), [사용자 시나리오 0.4](3-user-scenario.md), [와이어프레임 0.6](4-wireframe.md), [프로젝트 구조 설계 원칙 0.12](5-project-principle.md). 규칙은 도메인 정의서를, 저장 형식과 이름은 설계 원칙을 따른다.
-> PostgreSQL 18 기준이다. 이 문서를 그대로 옮기면 [schema.sql](schema.sql)이 된다.
+> 근거 문서: [도메인 정의서 0.13](1-domain-definition.md), [PRD 0.12](2-prd.md), [사용자 시나리오 0.4](3-user-scenario.md), [와이어프레임 0.6](4-wireframe.md), [프로젝트 구조 설계 원칙 0.13](5-project-principle.md). 규칙은 도메인 정의서를, 저장 형식과 이름은 설계 원칙을 따른다.
+> PostgreSQL 17 기준이다. 이 문서를 그대로 옮기면 [schema.sql](../backend/src/infrastructure/postgres/schema.sql)이 된다.
 
 ## 1. ERD
 
@@ -215,9 +215,9 @@ erDiagram
 
 **`events_category_fk`가 `NO ACTION`인 이유**
 - `CASCADE`이면 카테고리를 지울 때 일정이 함께 사라진다. `NO ACTION`이면 일정을 먼저 옮기지 않은 삭제가 오류로 멈춘다.
-- [공식 문서](https://www.postgresql.org/docs/18/sql-createtable.html)에 따르면 `NO ACTION`은 삭제한 **결과**가 제약을 어길 때만 오류를 낸다. 탈퇴는 `DELETE FROM users` 한 문장이고, 연쇄 삭제가 끝나면 일정도 함께 없어져 어긴 것이 남지 않는다.
-- `RESTRICT`는 결과가 제약을 어기지 않아도 막는다. 연쇄 삭제의 순서에 결과가 달릴 수 있어 쓰지 않는다. 아래 시험에서는 `RESTRICT`로도 탈퇴가 됐지만, 그 순서에 기대지 않는다.
-- PGlite 0.6.4(PostgreSQL 19.0)에서 카테고리, 일정, 공유가 모두 있는 사용자의 탈퇴가 성공하는 것을 확인했다. PostgreSQL 18에서는 실행해 보지 못했으므로 탈퇴 테스트(설계 원칙 5.1)에 카테고리와 일정이 모두 있는 사용자를 꼭 넣는다.
+- [공식 문서](https://www.postgresql.org/docs/17/ddl-constraints.html)에 따르면 `NO ACTION`은 제약을 **확인할 때** 가리키는 행이 아직 남아 있으면 오류를 낸다. 탈퇴는 `DELETE FROM users` 한 문장이고, 연쇄 삭제가 끝나면 일정도 함께 없어져 어긴 것이 남지 않는다.
+- `RESTRICT`는 확인을 뒤로 미룰 수 없다. 연쇄 삭제의 순서에 결과가 달릴 수 있어 쓰지 않는다. 아래 시험에서는 `RESTRICT`로도 탈퇴가 됐지만, 그 순서에 기대지 않는다.
+- PostgreSQL 17.12에서 카테고리, 일정, 공유가 모두 있는 사용자의 탈퇴가 성공하는 것을 확인했다(`backend/test/schema-check.sql`). API의 탈퇴 테스트(설계 원칙 5.1)에도 카테고리와 일정이 모두 있는 사용자를 꼭 넣는다.
 
 ### 3.4 그 밖의 인덱스
 
@@ -308,7 +308,7 @@ erDiagram
 | ED5 | '기본'은 `is_default`와 이름을 묶은 CHECK로 지킨다 | 이름의 UNIQUE가 '기본'이 둘이 되는 것까지 막는다 | `is_default`의 부분 UNIQUE: 같은 것을 두 번 막는다. 이름만으로 구분: '기본'의 이름을 바꾸는 것을 데이터베이스가 막지 못한다 |
 | ED6 | 일정이 있는 카테고리의 삭제는 `NO ACTION`으로 막는다 (3.3) | 일정이 사라지는 실수를 막고 탈퇴와 부딪히지 않는다 | `CASCADE`: 일정이 삭제된다. `RESTRICT`: 탈퇴의 연쇄 삭제를 막을 수 있다 |
 | ED7 | 한 발생의 최대 길이는 CHECK로 두지 않는다 | 시간이 없는 일정의 끝을 다음 날 0시로 보는 처리를 `schedule.ts`에만 두기로 했다 (CN-9) | CHECK: 가능하지만 이 처리와 Q11의 숫자가 두 곳에 생긴다 |
-| ED8 | 상태 값은 `text`와 CHECK | 코드의 문자열과 그대로 맞고 값을 바꾸기 쉽다 | PostgreSQL `enum`: [값을 지우려면 타입을 다시 만들어야 한다](https://www.postgresql.org/docs/18/datatype-enum.html) |
+| ED8 | 상태 값은 `text`와 CHECK | 코드의 문자열과 그대로 맞고 값을 바꾸기 쉽다 | PostgreSQL `enum`: [값을 지우려면 타입을 다시 만들어야 한다](https://www.postgresql.org/docs/17/datatype-enum.html) |
 | ED9 | 기본 키는 `integer` 자동 증가 | 목표 규모에 충분하고 읽기 쉽다. 권한은 ID를 숨기는 것이 아니라 SQL로 지킨다 (LY-14) | `bigint`: 필요한 규모가 아니다. `uuid`: 추측하기 어렵지만 권한 검사를 대신하지 못한다 |
 
 ## 8. 미결 질문
@@ -323,6 +323,8 @@ erDiagram
 
 | 버전 | 날짜 | 변경 내용 |
 |---|---|---|
+| 0.5 | 2026-12-30 | schema.sql의 새 위치와 실제 서버에서 확인한 결과(3.3) 반영(실행 계획 DB-02~DB-05). 테이블과 제약 조건 변경 없음 |
+| 0.4 | 2026-12-30 | PostgreSQL 17 기준으로 변경. NO ACTION과 RESTRICT의 설명을 17판 공식 문서에 맞춤(3.3). 테이블과 제약 조건 변경 없음 |
 | 0.3 | 2026-12-30 | 정합성 점검: 승인·거절의 404와 409를 구분하는 방법, '기본' 이름의 중복 처리, 시각의 출력 형식을 swagger.yaml과 맞춤. 테이블과 제약 조건 변경 없음 |
 | 0.2 | 2026-12-30 | 글자 수 제한(D48)을 CHECK에 반영하고 이메일 길이 제약 2개 추가. EQ1~EQ3 확정(D49, D48, OP-25) |
 | 0.1 | 2026-12-30 | 최초 초안 작성. 도메인 정의서 0.11, PRD 0.8, 프로젝트 구조 설계 원칙 0.7 기준 |

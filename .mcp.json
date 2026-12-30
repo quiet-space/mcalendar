@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "postgresql": {
+      "command": "node",
+      "args": [
+        "--env-file=backend/.env",
+        "-e",
+        "process.env.POSTGRES_CONNECTION_STRING = process.env.DATABASE_URL; require('node:child_process').execSync('npx -y @henkey/postgres-mcp-server', { stdio: 'inherit' })"
+      ]
+    }
+  }
+}

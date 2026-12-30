@@ -4,9 +4,10 @@
 # 최종 수정일: 2026-12-30
 #
 # 근거 문서
-#   docs/1-domain-definition.md 0.13, docs/2-prd.md 0.11, docs/3-user-scenario.md 0.4,
-#   docs/4-wireframe.md 0.6, docs/5-project-principle.md 0.12, docs/7-erd.md 0.3,
-#   docs/8-plan.md 0.5 (2.2 라우트 목록이 API의 전체 범위다), docs/schema.sql
+#   docs/1-domain-definition.md 0.13, docs/2-prd.md 0.12, docs/3-user-scenario.md 0.4,
+#   docs/4-wireframe.md 0.6, docs/5-project-principle.md 0.13, docs/7-erd.md 0.5,
+#   docs/8-plan.md 0.7 (2.2 라우트 목록이 API의 전체 범위다),
+#   backend/src/infrastructure/postgres/schema.sql
 #
 # 변경 이력
 #   내용을 바꿀 때마다 위의 버전과 수정일, info.version을 고치고 표의 맨 위에 한 줄을 추가한다.

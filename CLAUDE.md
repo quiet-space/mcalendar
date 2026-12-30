@@ -18,4 +18,4 @@
 | [docs/7-erd.md](docs/7-erd.md) | ERD, 테이블, 제약 조건, 설계 결정(ED), 미결 질문(EQ) | 데이터베이스를 다룰 때 |
 | [docs/8-plan.md](docs/8-plan.md) | 데이터베이스(DB), 백엔드(BE), 프론트엔드(FE) Task와 완료 조건, 라우트 목록 | 작업을 시작하거나 끝낼 때 |
 | [backend/swagger.yaml](backend/swagger.yaml) | API 스펙(OpenAPI 3.0.3): 요청, 응답, 오류의 형식 | API를 만들거나 부를 때 |
-| [docs/schema.sql](docs/schema.sql) | ERD를 옮긴 PostgreSQL DDL | 데이터베이스를 만들 때 |
+| [backend/src/infrastructure/postgres/schema.sql](backend/src/infrastructure/postgres/schema.sql) | ERD를 옮긴 PostgreSQL DDL | 데이터베이스를 만들 때 |
