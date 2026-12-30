@@ -26,8 +26,12 @@ export function createUserRepository(db: Queryable): UserRepository {
     },
 
     async findUser(userId) {
-      const { rows } = await db.query('SELECT email, display_name AS "displayName" FROM users WHERE id = $1', [userId]);
+      const { rows } = await db.query('SELECT email, display_name AS "displayName", password_hash AS "passwordHash" FROM users WHERE id = $1', [userId]);
       return rows[0];
+    },
+
+    async deleteUser(userId) {
+      await db.query('DELETE FROM users WHERE id = $1', [userId]);
     },
 
     async createSession(userId, tokenHash, expiresAt) {

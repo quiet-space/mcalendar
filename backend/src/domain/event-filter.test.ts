@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { filterEvents, sortEvents, type EventFilter, type EventSort } from './event-filter.ts';
+import { InvalidInputError } from './errors.ts';
+import { checkPeriod, filterEvents, sortEvents, type EventFilter, type EventSort } from './event-filter.ts';
 import type { Event } from './event.ts';
 import type { Repeat } from './schedule.ts';
 import type { EventStatus } from './status.ts';
@@ -85,4 +86,21 @@ test('D41, Q14 네 가지로 정렬하고, 끝이 없는 반복은 종료가 가
   for (const sort of ['startAsc', 'startDesc', 'endAsc', 'endDesc'] as const) {
     assert.deepEqual(sortEvents([{ ...events[0], id: 8 }, { ...events[0], id: 7 }], sort).map((each) => each.id), [7, 8], sort);
   }
+});
+
+test('VW-3, LY-6 기간은 뒤바뀔 수 없고, 양 끝을 세어 정한 날수까지다', () => {
+  const errorsOf = (from: string, to: string, maxDays?: number) => {
+    try {
+      checkPeriod({ from, to }, maxDays);
+    } catch (error) {
+      assert.ok(error instanceof InvalidInputError);
+      return error.errors;
+    }
+    return [];
+  };
+  assert.deepEqual(errorsOf('2027-03-01', '2027-03-01', 42), []);
+  assert.deepEqual(errorsOf('2027-02-28', '2027-04-10', 42), []);
+  assert.deepEqual(errorsOf('2027-02-28', '2027-04-11', 42), [{ field: 'to', message: '한 번에 42일까지 조회할 수 있습니다.' }]);
+  assert.deepEqual(errorsOf('0001-01-01', '9999-12-31'), []);
+  assert.deepEqual(errorsOf('2027-03-02', '2027-03-01', 42), [{ field: 'to', message: '종료일을 시작일과 같거나 늦은 날짜로 고쳐 주세요.' }]);
 });

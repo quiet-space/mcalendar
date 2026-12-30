@@ -8,6 +8,8 @@ export function checkText(field: string, label: string, text: string, maxLength:
   return [];
 }
 
+export type Category = { id: number; name: string; isDefault: boolean };
+
 // D46, D48
 export function normalizeCategoryName(input: string): string {
   return input.trim();

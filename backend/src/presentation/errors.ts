@@ -29,6 +29,8 @@ export function createErrorHandler(clock: Clock): ErrorRequestHandler {
     for (const [type, status, code] of businessErrors) {
       if (error instanceof type) return send(status, { code, errors: error.errors });
     }
+    // 주소의 잘못된 % 인코딩은 없는 주소다. status가 400이라 아래 줄보다 먼저 본다
+    if (error instanceof URIError) return send(404, { code: 'notFound', errors: new NotFoundError().errors });
     // 본문 해석 실패는 413, 415로도 오지만 CN-15에 없는 코드라 400으로 답한다
     if (error?.status >= 400 && error.status < 500) {
       return send(400, { code: 'invalidInput', errors: [{ field: null, message: '요청의 형식이 맞지 않습니다.' }] });

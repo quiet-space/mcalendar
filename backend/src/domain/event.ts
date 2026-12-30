@@ -1,6 +1,6 @@
 import { checkText } from './category.ts';
 import { InvalidInputError, type FieldError } from './errors.ts';
-import { endOf, startOf, type Repeat, type Schedule } from './schedule.ts';
+import { endOf, moveSchedule, previewMove, startOf, type MovePreview, type Repeat, type Schedule } from './schedule.ts';
 
 export type EventContent = Schedule & { title: string };
 export type EventInput = Omit<EventContent, 'startDate' | 'endDate'> & { startDate: string | null; endDate: string | null };
@@ -51,4 +51,40 @@ export function checkEvent(input: EventInput): asserts input is EventContent {
   }
 
   if (errors.length) throw new InvalidInputError(errors);
+}
+
+function moveError(field: string, message: string): InvalidInputError {
+  return new InvalidInputError([{ field, message }]);
+}
+
+const outOfRange = () => moveError('days', '옮길 수 있는 날짜를 벗어났습니다.');
+// PostgreSQL과 API에는 0000년과 다섯 자리 연도가 없다
+const storable = (date: string) => /^(?!0000)\d{4}-/.test(date);
+
+// 아주 크게 옮기면 Temporal이 던진다
+function withinRange<T>(move: () => T): T {
+  try {
+    return move();
+  } catch (error) {
+    if (error instanceof RangeError) throw outOfRange();
+    throw error;
+  }
+}
+
+export function moveEventSchedule(schedule: Schedule, days: number, minutes: number): Schedule {
+  // Q16
+  if (schedule.startTime === null && minutes !== 0) throw moveError('minutes', '시간이 없는 일정은 날짜만 옮길 수 있습니다.');
+  if (minutes % 30 !== 0) throw moveError('minutes', '시간은 30분 단위로 옮길 수 있습니다.');
+  const moved = withinRange(() => moveSchedule(schedule, days, minutes));
+  if (![moved.startDate, moved.endDate, moved.repeatUntil].every((date) => date === null || storable(date))) throw outOfRange();
+  return moved;
+}
+
+export function previewEventMove(schedule: Schedule, occurrenceDate: string, days: number, minutes: number): MovePreview {
+  moveEventSchedule(schedule, days, minutes);
+  const preview = withinRange(() => previewMove(schedule, occurrenceDate, days, minutes));
+  if (preview === null) throw moveError('occurrenceDate', '이 날짜에는 이 일정이 없습니다.');
+  // 첫 발생은 범위 안이어도 끈 발생은 벗어날 수 있다
+  if (![preview.occurrence.to.date, preview.actualDate].every((date) => date === null || storable(date))) throw outOfRange();
+  return preview;
 }

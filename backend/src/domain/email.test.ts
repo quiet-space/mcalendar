@@ -22,3 +22,8 @@ test('D48, CN-20 이메일은 30자까지이고 이모지도 한 글자로 센�
   assert.deepEqual(checkEmail(`${'😀'.repeat(24)}@x.com`), []);
   assert.deepEqual(checkEmail('a'.repeat(31)), [format, length]);
 });
+
+test('W-05 공유 요청의 이메일은 다른 문구로 알려준다', () => {
+  assert.deepEqual(checkEmail('minsu', 'recipientEmail'), [{ field: 'recipientEmail', message: '이메일 형식이 아닙니다. 이메일 전체를 입력해 주세요.' }]);
+  assert.deepEqual(checkEmail(`${'a'.repeat(25)}@x.com`, 'recipientEmail'), [{ field: 'recipientEmail', message: length.message }]);
+});

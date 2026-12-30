@@ -74,6 +74,17 @@ export function createAuthUseCases(deps: {
       if (!user) throw new LoginRequiredError();
       return { email: user.email, displayName: user.displayName, today: clock().toPlainDate().toString() };
     },
+
+    // DELETE 한 문장이 연쇄 삭제하므로 트랜잭션을 열지 않는다 (ERD 6장)
+    async withdraw(userId: number, password: string): Promise<void> {
+      const user = await users.findUser(userId);
+      if (!user) throw new LoginRequiredError();
+      if (!password || !(await passwordHasher.verify(password, user.passwordHash))) {
+        throw new InvalidInputError([{ field: 'password', message: '현재 비밀번호가 맞지 않습니다. 다시 입력해 주세요.' }]);
+      }
+      await users.deleteUser(userId);
+      logEvent(clock(), 'withdrawn', userId);
+    },
   };
 }
 

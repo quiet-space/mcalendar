@@ -4,7 +4,7 @@
 |---|---|---|
 | 0.5 | 2026-12-30 | 초안 ([변경 이력](#9-변경-이력)) |
 
-> 근거 문서: [도메인 정의서 0.13](1-domain-definition.md), [PRD 0.12](2-prd.md), [사용자 시나리오 0.4](3-user-scenario.md), [와이어프레임 0.6](4-wireframe.md), [프로젝트 구조 설계 원칙 0.14](5-project-principle.md). 규칙은 도메인 정의서를, 저장 형식과 이름은 설계 원칙을 따른다.
+> 근거 문서: [도메인 정의서 0.13](1-domain-definition.md), [PRD 0.12](2-prd.md), [사용자 시나리오 0.4](3-user-scenario.md), [와이어프레임 0.6](4-wireframe.md), [프로젝트 구조 설계 원칙 0.15](5-project-principle.md). 규칙은 도메인 정의서를, 저장 형식과 이름은 설계 원칙을 따른다.
 > PostgreSQL 17 기준이다. 이 문서를 그대로 옮기면 [schema.sql](../backend/src/infrastructure/postgres/schema.sql)이 된다.
 
 ## 1. ERD

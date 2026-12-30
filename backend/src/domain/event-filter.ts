@@ -1,3 +1,4 @@
+import { InvalidInputError } from './errors.ts';
 import type { Event } from './event.ts';
 import { endOf, lastOccurrence, overlaps, startOf } from './schedule.ts';
 import { statusOf, type EventStatus } from './status.ts';
@@ -9,6 +10,12 @@ export type EventFilter = {
   period: { from: string; to: string } | null;
 };
 export type EventSort = 'startAsc' | 'startDesc' | 'endAsc' | 'endDesc';
+
+export function checkPeriod({ from, to }: { from: string; to: string }, maxDays = Infinity): void {
+  const fail = (message: string) => new InvalidInputError([{ field: 'to', message }]);
+  if (to < from) throw fail('종료일을 시작일과 같거나 늦은 날짜로 고쳐 주세요.');
+  if (Temporal.PlainDate.from(from).until(to).days + 1 > maxDays) throw fail(`한 번에 ${maxDays}일까지 조회할 수 있습니다.`);
+}
 
 export function filterEvents(events: Event[], filter: EventFilter, now: Temporal.PlainDateTime): Event[] {
   const { ownerIds, categories, statuses, period } = filter;

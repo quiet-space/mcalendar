@@ -1,6 +1,8 @@
 import pg from 'pg';
-import type { Transaction } from '../../application/ports.ts';
+import type { Repositories, Transaction } from '../../application/ports.ts';
 import { createCategoryRepository } from './category-repository.ts';
+import { createEventRepository } from './event-repository.ts';
+import { createShareRepository } from './share-repository.ts';
 import { createUserRepository } from './user-repository.ts';
 
 // 기본값은 프로세스 시간대의 Date라 날짜가 밀릴 수 있다 (CN-8)
@@ -17,13 +19,22 @@ export function createPool(databaseUrl: string): pg.Pool {
   return pool;
 }
 
+export function createRepositories(db: Queryable): Repositories {
+  return {
+    users: createUserRepository(db),
+    categories: createCategoryRepository(db),
+    events: createEventRepository(db),
+    shares: createShareRepository(db),
+  };
+}
+
 export function createTransaction(pool: pg.Pool): Transaction {
   return async (work) => {
     const client = await pool.connect();
     let broken: Error | undefined;
     try {
       await client.query('BEGIN');
-      const result = await work({ users: createUserRepository(client), categories: createCategoryRepository(client) });
+      const result = await work(createRepositories(client));
       await client.query('COMMIT');
       return result;
     } catch (error) {
