@@ -21,17 +21,21 @@ const auth = createAuthUseCases({
   accessTokenTtlMinutes: config.accessTokenTtlMinutes,
   refreshTokenTtlDays: config.refreshTokenTtlDays,
 });
+const development = config.nodeEnv === 'development';
 const app = createApp({
   auth,
   categories: createCategoryUseCases(deps),
   events: createEventUseCases(deps),
   shares: createShareUseCases(deps),
   clock,
-  frontendOrigins: config.frontendOrigins,
+  // Swagger UI에서 보낸 로그인도 출처 확인(OP-5)을 통과하게 한다
+  frontendOrigins: development ? [...config.frontendOrigins, `http://localhost:${config.port}`] : config.frontendOrigins,
   secureCookie: config.nodeEnv === 'production',
+  apiDocs: development,
 });
 
 app.listen(config.port, (error) => {
   if (error) throw error; // Express 5는 포트 충돌을 여기로 넘긴다
   console.log(`http://localhost:${config.port}에서 실행 중입니다.`);
+  if (development) console.log(`API 문서: http://localhost:${config.port}/docs`);
 });

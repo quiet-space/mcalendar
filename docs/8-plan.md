@@ -4,7 +4,7 @@
 |---|---|---|
 | 0.9 | 2026-12-30 | 초안 ([변경 이력](#8-변경-이력)) |
 
-> 근거 문서: [도메인 정의서 0.13](1-domain-definition.md), [PRD 0.12](2-prd.md), [사용자 시나리오 0.4](3-user-scenario.md), [와이어프레임 0.6](4-wireframe.md), [프로젝트 구조 설계 원칙 0.15](5-project-principle.md), [ERD 0.5](7-erd.md), [schema.sql](../backend/src/infrastructure/postgres/schema.sql).
+> 근거 문서: [도메인 정의서 0.13](1-domain-definition.md), [PRD 0.12](2-prd.md), [사용자 시나리오 0.4](3-user-scenario.md), [와이어프레임 0.6](4-wireframe.md), [프로젝트 구조 설계 원칙 0.16](5-project-principle.md), [ERD 0.5](7-erd.md), [schema.sql](../backend/src/infrastructure/postgres/schema.sql).
 > 규칙과 문구는 옮겨 적지 않고 ID로 가리킨다. 이 문서와 근거 문서가 다르면 근거 문서를 따른다. 단, **작업 순서는 이 문서를 따른다**([1.2](#12-prd의-단계와-다른-점)).
 
 ## 1. 진행 방법
