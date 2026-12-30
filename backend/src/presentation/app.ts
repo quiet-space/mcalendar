@@ -1,0 +1,35 @@
+import express, { type Express } from 'express';
+import type { AuthUseCases } from '../application/auth.ts';
+import type { Clock } from '../application/ports.ts';
+import { createAuthRoutes, createPublicAuthRoutes } from './auth-routes.ts';
+import { createCors, createOriginCheck } from './cors.ts';
+import { createErrorHandler, notFound } from './errors.ts';
+import { createRequireLogin } from './session.ts';
+
+export function createApp({ auth, clock, frontendOrigins, secureCookie }: {
+  auth: AuthUseCases; clock: Clock; frontendOrigins: string[]; secureCookie: boolean;
+}): Express {
+  const app = express();
+  app.disable('x-powered-by');
+
+  // 쿼리, 본문, 헤더는 남기지 않는다 (OP-11, OP-12)
+  app.use((req, res, next) => {
+    const started = performance.now();
+    const { method, path } = req;
+    res.on('finish', () => {
+      const time = clock().toString({ timeZoneName: 'never', smallestUnit: 'millisecond' });
+      console.log(`${time} ${method} ${path} ${res.statusCode} ${Math.round(performance.now() - started)}ms user=${res.locals.userId ?? '-'}`);
+    });
+    next();
+  });
+  app.use(createCors(frontendOrigins));
+  app.use(express.json());
+
+  app.use(createPublicAuthRoutes(auth, createOriginCheck(frontendOrigins), secureCookie));
+  app.use(createRequireLogin(auth)); // 아래의 라우트는 모두 로그인이 필요하다 (LY-13)
+  app.use(createAuthRoutes(auth));
+
+  app.use(notFound);
+  app.use(createErrorHandler(clock));
+  return app;
+}

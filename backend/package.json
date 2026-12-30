@@ -1,0 +1,26 @@
+{
+  "name": "mcalendar-backend",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26 <27"
+  },
+  "scripts": {
+    "dev": "node --env-file=.env --watch src/main.ts",
+    "init-db": "node --env-file=.env src/infrastructure/postgres/init-db.ts",
+    "test": "node --env-file-if-exists=.env --test --test-concurrency=1 \"structure.test.ts\" \"src/**/*.test.ts\" \"test/**/*.test.ts\"",
+    "typecheck": "tsc",
+    "generate-key": "node src/infrastructure/generate-key.ts"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "jose": "^6.3.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2"
+  }
+}
