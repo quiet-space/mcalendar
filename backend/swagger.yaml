@@ -1,0 +1,2123 @@
+# MCalendar API 스펙 (OpenAPI 3.0.3)
+#
+# 현재 버전: 0.1.2
+# 최종 수정일: 2026-12-30
+#
+# 근거 문서
+#   docs/1-domain-definition.md 0.13, docs/2-prd.md 0.11, docs/3-user-scenario.md 0.4,
+#   docs/4-wireframe.md 0.6, docs/5-project-principle.md 0.12, docs/7-erd.md 0.3,
+#   docs/8-plan.md 0.5 (2.2 라우트 목록이 API의 전체 범위다), docs/schema.sql
+#
+# 변경 이력
+#   내용을 바꿀 때마다 위의 버전과 수정일, info.version을 고치고 표의 맨 위에 한 줄을 추가한다.
+#
+#   | 버전  | 날짜       | 변경 내용                              |
+#   |-------|------------|----------------------------------------|
+#   | 0.1.2 | 2026-12-30 | Q24, Q25(이전 WQ9) 확정. 임시 표시 제거. 형식 변경 없음 |
+#   | 0.1.1 | 2026-12-30 | 문서와 정합성 점검. 임시안 ID(Q24, WQ9) 표시. 형식 변경 없음 |
+#   | 0.1.0 | 2026-12-30 | 최초 작성. 8-plan.md 2.2의 라우트 28개 |
+
+openapi: 3.0.3
+
+info:
+  title: MCalendar API
+  version: 0.1.2
+  description: |
+    자신의 일정을 관리하고, 공유를 요청해 승인받은 일정을 함께 보는 앱의 API다.
+    규칙 ID(AU, CA, EV, RE, SH, VW, D, Q, LY, CN, OP 등)의 뜻은 `docs`의 문서를 따른다.
+    SQ, WQ, PA가 붙은 것은 아직 확정되지 않은 임시안이다.
+
+    **인증 (OP-1~OP-5, OP-24)**
+    1. `POST /login`이 세션 쿠키를 준다. 응답에 액세스 토큰은 없다.
+    2. `POST /token`이 세션 쿠키를 확인하고 액세스 토큰을 준다.
+    3. 그 밖의 API는 `Authorization: Bearer` 헤더로 부른다. 쿠키만 보내면 401이다.
+    4. 401을 받으면 토큰을 한 번만 다시 받아 재시도한다. `POST /token`이 401이면 로그인 화면으로 간다.
+
+    `/login`, `/token`, `/logout`은 `Origin`이 `FRONTEND_ORIGINS`에 없거나 빠져 있으면 403이다.
+    화면은 이 셋에만 `credentials: "include"`를 쓴다.
+
+    **날짜와 시간 (4.2)**
+    일정의 날짜와 시간은 한국 표준시의 벽시계 값이며 `"2027-03-01"`, `"10:00"` 문자열이다.
+    UTC로 바꾸지 않는다. 시간이 없는 일정은 시작 시간과 종료 시간이 둘 다 `null`이다.
+
+    **저장한 뒤의 응답**
+    - 등록은 201, 수정은 200이며 본문은 저장된 항목이다.
+    - 삭제와 상태 처리(취소, 승인, 거절, 공개 카테고리 변경, 중지, 해지)는 204다. 화면은 목록을 다시 조회한다(LY-5).
+    - 화면이 쓸 값이 없는 가입, 로그인, 로그아웃, 탈퇴도 204다.
+
+    **오류 (CN-14, CN-15)**
+    - 오류의 본문은 모두 `ErrorResponse`다.
+    - 권한이 없으면 대상이 없을 때와 똑같이 404다(LY-18). 요청에 담은 카테고리가 본인 것이 아닐 때도 같다(LY-17).
+    - 경로의 ID가 양의 정수가 아니거나 범위를 벗어나도 404다.
+    - JSON이 아니거나, 스키마에 없는 항목이 있거나, 타입이 다르면 400이다(CN-12).
+
+servers:
+  - url: http://localhost:3000
+    description: 개발
+
+tags:
+  - name: 인증
+    description: 가입, 로그인, 토큰, 로그아웃 (FR-01, FR-02)
+  - name: 내 정보
+    description: 내 정보 조회와 회원 탈퇴 (FR-23)
+  - name: 카테고리
+    description: 내 카테고리 관리 (FR-04, FR-05)
+  - name: 일정
+    description: 등록, 수정, 삭제, 완료, 목록, 캘린더, 이동 (FR-06~FR-09, FR-13, FR-16~FR-22)
+  - name: 공유 요청
+    description: 요청 보내기, 취소, 승인, 거절 (FR-10~FR-12)
+  - name: 공유
+    description: 공유 중, 구독 중의 조회와 관리 (FR-14, FR-15)
+
+security:
+  - bearerAuth: []
+
+paths:
+  /signup:
+    post:
+      tags: [인증]
+      operationId: signUp
+      summary: 회원가입
+      description: |
+        사용자와 '기본' 카테고리를 함께 만든다(CA-2). 로그인은 되지 않으므로 이어서 `/login`을 부른다.
+        어긴 규칙이 여러 개면 모두 알려준다.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignUpRequest'
+      responses:
+        '204':
+          description: 가입했다.
+        '400':
+          description: 입력 오류
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                password:
+                  summary: 비밀번호 규칙을 여러 개 어김 (Q9)
+                  value:
+                    code: invalidInput
+                    errors:
+                      - field: password
+                        message: "8자 이상으로 입력해 주세요."
+                      - field: password
+                        message: "영문 대문자를 하나 이상 넣어 주세요."
+                emailFormat:
+                  summary: 이메일 형식
+                  value:
+                    code: invalidInput
+                    errors:
+                      - field: email
+                        message: "이메일 형식이 아닙니다. name@example.com처럼 입력해 주세요."
+                tooLong:
+                  summary: 길이 초과 (D48)
+                  value:
+                    code: invalidInput
+                    errors:
+                      - field: email
+                        message: "이메일은 30자 이내로 입력해 주세요."
+                      - field: displayName
+                        message: "표시 이름은 10자 이내로 입력해 주세요."
+                emptyDisplayName:
+                  summary: 표시 이름이 비어 있음
+                  value:
+                    code: invalidInput
+                    errors:
+                      - field: displayName
+                        message: "표시 이름을 입력해 주세요."
+        '409':
+          description: 이미 가입된 이메일 (AU-3, D17)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: conflict
+                errors:
+                  - field: email
+                    message: "이미 가입된 이메일이라 가입할 수 없습니다. 로그인하거나 다른 이메일을 입력해 주세요."
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /login:
+    post:
+      tags: [인증]
+      operationId: logIn
+      summary: 로그인
+      description: |
+        세션 쿠키만 준다. 액세스 토큰은 `/token`에서 받는다.
+        실패하면 이메일과 비밀번호 중 무엇이 틀렸는지 구분할 수 없는 같은 응답을 준다(FR-02의 1번).
+        성공하면 그 사용자의 만료된 세션을 지운다(OP-25).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogInRequest'
+      responses:
+        '204':
+          description: 로그인했다.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+        '400':
+          description: |
+            로그인 실패. 401은 "토큰을 다시 받으라"는 뜻으로만 쓰므로(OP-24) 탈퇴의 비밀번호 오류처럼 400으로 답한다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: invalidInput
+                errors:
+                  - field: null
+                    message: "이메일 또는 비밀번호가 맞지 않습니다. 다시 입력해 주세요."
+        '403':
+          $ref: '#/components/responses/OriginNotAllowed'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /token:
+    post:
+      tags: [인증]
+      operationId: issueToken
+      summary: 액세스 토큰 발급
+      description: |
+        세션 쿠키로 액세스 토큰을 받는다. 본문은 없다.
+        세션의 만료는 늘어나지 않는다(Q21). 토큰은 메모리에만 두고, 만료는 API의 401로 안다.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 새 액세스 토큰
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '403':
+          $ref: '#/components/responses/OriginNotAllowed'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /logout:
+    post:
+      tags: [인증]
+      operationId: logOut
+      summary: 로그아웃
+      description: |
+        쿠키의 세션을 지운다. 아직 만료되지 않은 액세스 토큰도 다음 요청부터 401이다(OP-1).
+        다른 기기의 세션은 남는다. 쿠키가 없거나 세션이 이미 끝났어도 204다.
+      security:
+        - sessionCookie: []
+        - {}
+      responses:
+        '204':
+          description: 로그아웃했다.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/ClearedSessionCookie'
+        '403':
+          $ref: '#/components/responses/OriginNotAllowed'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /me:
+    get:
+      tags: [내 정보]
+      operationId: getMe
+      summary: 내 정보와 오늘 날짜
+      description: |
+        W-07과 화면 전체에서 쓴다. 화면은 현재 시각을 읽지 않고 `today`를 쓴다(CN-6).
+      responses:
+        '200':
+          description: 내 정보
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /me/withdraw:
+    post:
+      tags: [내 정보]
+      operationId: withdraw
+      summary: 회원 탈퇴
+      description: |
+        현재 비밀번호가 맞으면(PA18) 계정, 카테고리, 일정, 보낸 요청, 참여한 공유를 모두 지운다(AU-6). 되돌릴 수 없다.
+        모든 기기의 세션과 액세스 토큰이 다음 요청부터 401이다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawRequest'
+      responses:
+        '204':
+          description: 탈퇴했다.
+        '400':
+          description: 비밀번호가 비었거나 틀림. 아무것도 바뀌지 않는다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: invalidInput
+                errors:
+                  - field: password
+                    message: "현재 비밀번호가 맞지 않습니다. 다시 입력해 주세요."
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /categories:
+    get:
+      tags: [카테고리]
+      operationId: listCategories
+      summary: 내 카테고리 목록
+      description: '''기본''이 맨 앞이고 나머지는 추가한 순서다(W-06). ''기본''이 항상 있으므로 비어 있지 않다.'
+      responses:
+        '200':
+          description: 내 카테고리
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryList'
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      tags: [카테고리]
+      operationId: addCategory
+      summary: 카테고리 추가
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryInput'
+      responses:
+        '201':
+          description: 추가한 카테고리
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/InvalidCategoryName'
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '409':
+          $ref: '#/components/responses/DuplicateCategoryName'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /categories/{id}:
+    parameters:
+      - $ref: '#/components/parameters/CategoryId'
+    patch:
+      tags: [카테고리]
+      operationId: renameCategory
+      summary: 카테고리 이름 변경
+      description: '''기본''의 이름은 바꿀 수 없으며 404로 답한다(CA-4, ERD 5장).'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryInput'
+      responses:
+        '200':
+          description: 이름을 바꾼 카테고리
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/InvalidCategoryName'
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/DuplicateCategoryName'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      tags: [카테고리]
+      operationId: deleteCategory
+      summary: 카테고리 삭제
+      description: |
+        속한 일정은 '기본'으로 옮겨지고(CA-5), 공개 카테고리가 하나도 남지 않은 공유는 종료된다(SH-9).
+        '기본'은 지울 수 없으며 404로 답한다(CA-4).
+        삭제 전의 경고(DL-07, SQ5, WQ4)는 화면이 `GET /shares`의 `sharing`으로 만든다.
+      responses:
+        '204':
+          description: 삭제했다.
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /events:
+    get:
+      tags: [일정]
+      operationId: listEvents
+      summary: 일정 목록
+      description: |
+        내 일정과, 활성 공유로 공개된 카테고리의 일정을 준다(AU-2). 반복 일정도 한 건이다(RE-2).
+
+        필터는 아래처럼 결합한다(VW-2, D9, D42).
+        - 같은 필터 안은 "또는", 다른 필터끼리는 "그리고"다. 고르지 않은 필터는 보내지 않으며 적용하지 않는다.
+        - 고른 카테고리는 그 소유자의 일정에만 적용한다. 카테고리를 고르지 않은 소유자의 일정은 모두 나온다.
+          고른 카테고리에 일정이 없어도 그 소유자의 다른 일정은 빠진다.
+        - 볼 수 없는 사용자의 ID에는 맞는 일정이 없고, 볼 수 없는 카테고리의 ID는 고르지 않은 것으로 본다. 오류를 내지 않는다.
+
+        여러 값은 쉼표로 잇는다. 예: `?userIds=me,2&categoryIds=2&statuses=inProgress&from=2027-03-08&to=2027-03-12`
+      parameters:
+        - name: userIds
+          in: query
+          description: |
+            소유자. 나는 `me`, 구독 중인 소유자는 `GET /shares`의 `subscriptions[].owner.id`다.
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            items:
+              type: string
+              pattern: '^(me|[1-9][0-9]*)$'
+          example: ["me", "2"]
+        - name: categoryIds
+          in: query
+          description: 카테고리. 내 것과 공개된 것의 ID를 함께 담을 수 있다.
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/components/schemas/Id'
+          example: [2]
+        - name: statuses
+          in: query
+          description: 진행 상태
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/components/schemas/EventStatus'
+          example: [inProgress]
+        - name: from
+          in: query
+          description: |
+            기간의 시작일. `to`와 함께 보내야 하며 하나만 보내면 400이다(임시, WQ8).
+            기간과 하루라도 겹치는 일정이 나온다. 0시 정각에 끝나는 일정은 끝나는 날과 겹치지 않는다(VW-3, D47).
+          schema:
+            $ref: '#/components/schemas/DateString'
+          example: "2027-03-08"
+        - name: to
+          in: query
+          description: 기간의 종료일. 이날을 포함한다. `from`보다 빠를 수 없다. 길이 제한은 없다.
+          schema:
+            $ref: '#/components/schemas/DateString'
+          example: "2027-03-12"
+        - name: sort
+          in: query
+          description: |
+            정렬. 시작은 첫 발생의 시작, 종료는 마지막 발생의 종료다. 끝없이 반복하면 종료가 가장 늦은 것으로 본다(Q14).
+            보내지 않으면 시작일시 오름차순이다(임시, SQ4).
+          schema:
+            $ref: '#/components/schemas/EventSort'
+      responses:
+        '200':
+          description: 조건에 맞는 일정. 없으면 빈 배열이다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventList'
+              example:
+                events:
+                  - id: 4
+                    owner: null
+                    category: { id: 2, name: "업무" }
+                    title: "팀 회의"
+                    startDate: "2027-03-01"
+                    startTime: "10:00"
+                    endDate: "2027-03-01"
+                    endTime: "11:00"
+                    repeat: weekly
+                    repeatUntil: "2027-03-15"
+                    lastEndDate: "2027-03-15"
+                    lastEndTime: "11:00"
+                    status: inProgress
+                  - id: 8
+                    owner: { id: 2, displayName: "민수", email: "minsu@example.com" }
+                    category: { id: 4, name: "업무" }
+                    title: "주간 보고"
+                    startDate: "2027-03-05"
+                    startTime: "17:00"
+                    endDate: "2027-03-05"
+                    endTime: "18:00"
+                    repeat: weekly
+                    repeatUntil: null
+                    lastEndDate: null
+                    lastEndTime: null
+                    status: inProgress
+        '400':
+          description: 형식이 틀린 값, 하나만 보낸 기간, 순서가 뒤바뀐 기간
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: invalidInput
+                errors:
+                  - field: to
+                    message: "종료일을 시작일과 같거나 늦은 날짜로 고쳐 주세요."
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      tags: [일정]
+      operationId: createEvent
+      summary: 일정 등록
+      description: 다른 일정과 시간이 겹쳐도 저장한다(EV-6). 등록한 일정은 완료가 아니다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEventRequest'
+      responses:
+        '201':
+          description: 등록한 일정
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/InvalidEvent'
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '404':
+          $ref: '#/components/responses/CategoryNotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /events/{id}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    put:
+      tags: [일정]
+      operationId: updateEvent
+      summary: 일정 수정
+      description: |
+        DL-01의 모든 항목을 한 번에 바꾼다. 반복 일정은 지난 발생을 포함한 전체가 바뀐다(RE-3).
+        공유받은 일정은 404다(EV-2).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEventRequest'
+      responses:
+        '200':
+          description: 수정한 일정
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/InvalidEvent'
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '404':
+          description: 일정이나 카테고리가 없거나 본인 것이 아님
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                event:
+                  summary: 일정
+                  value:
+                    code: notFound
+                    errors:
+                      - field: null
+                        message: "대상을 찾을 수 없습니다."
+                category:
+                  summary: 카테고리
+                  value:
+                    code: notFound
+                    errors:
+                      - field: categoryId
+                        message: "대상을 찾을 수 없습니다."
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      tags: [일정]
+      operationId: deleteEvent
+      summary: 일정 삭제
+      description: 반복 일정은 지난 발생을 포함한 전체를 지운다(RE-3). 공유받은 일정은 404다(EV-2).
+      responses:
+        '204':
+          description: 삭제했다.
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /events/{id}/completed:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    patch:
+      tags: [일정]
+      operationId: setEventCompleted
+      summary: 완료 표시와 해제
+      description: |
+        반복 일정은 전체에 한 번만 표시한다(RE-7). 공유받은 일정은 404다(D22).
+        해제하면 `status`는 현재 시각으로 다시 판정한 값이다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetCompletedRequest'
+      responses:
+        '200':
+          description: 바뀐 일정. 목록의 줄을 이 값으로 바꾼다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/InvalidBody'
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /events/{id}/move-preview:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      tags: [일정]
+      operationId: previewMove
+      summary: 반복 일정 이동 미리보기
+      description: |
+        반복 일정을 놓았을 때 DL-04에 보여줄 값을 준다. 저장하지 않는다(CN-16).
+        확인하면 같은 `days`와 `minutes`로 `POST /events/{id}/move`를 부른다. 둘은 같은 함수로 계산한다(LY-10).
+        공유받은 일정은 404다(EV-5).
+      parameters:
+        - name: occurrenceDate
+          in: query
+          required: true
+          description: 끈 발생의 원래 시작일. 이 일정의 발생이 아니면 400이다.
+          schema:
+            $ref: '#/components/schemas/DateString'
+          example: "2027-04-30"
+        - name: days
+          in: query
+          required: true
+          description: 옮긴 날짜 수. 앞으로 당기면 음수다.
+          schema:
+            $ref: '#/components/schemas/MoveDays'
+          example: -1
+        - name: minutes
+          in: query
+          required: true
+          description: 날짜 수에 더해 옮긴 분. 30분 단위다(Q16).
+          schema:
+            $ref: '#/components/schemas/MoveMinutes'
+          example: 0
+      responses:
+        '200':
+          description: 옮긴 뒤의 날짜
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovePreview'
+              examples:
+                weekly:
+                  summary: 매주. '팀 회의'의 3월 15일 발생을 17일에 놓음
+                  value:
+                    occurrence:
+                      from: { date: "2027-03-15", time: "10:00" }
+                      to: { date: "2027-03-17", time: "10:00" }
+                    first:
+                      from: { date: "2027-03-01", time: "10:00" }
+                      to: { date: "2027-03-03", time: "10:00" }
+                    repeatUntil: { from: "2027-03-15", to: "2027-03-17" }
+                    actualDate: "2027-03-17"
+                    movedDates: []
+                monthly:
+                  summary: 매월. '카드 대금 확인'의 4월 30일 발생을 29일에 놓음
+                  value:
+                    occurrence:
+                      from: { date: "2027-04-30", time: null }
+                      to: { date: "2027-04-29", time: null }
+                    first:
+                      from: { date: "2027-01-31", time: null }
+                      to: { date: "2027-01-30", time: null }
+                    repeatUntil: null
+                    actualDate: "2027-04-30"
+                    movedDates: ["2027-01-30", "2027-02-28", "2027-03-30", "2027-04-30"]
+        '400':
+          $ref: '#/components/responses/InvalidMove'
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /events/{id}/move:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      tags: [일정]
+      operationId: moveEvent
+      summary: 일정 이동
+      description: |
+        시작과 종료를 같은 만큼 옮긴다. 길이는 그대로다(D32). 반복 일정이면 첫 발생을 옮기고,
+        반복 종료일은 첫 발생의 시작일이 바뀐 날짜 수만큼 함께 옮긴다(RE-4, D35).
+        공유받은 일정은 404다(EV-5).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoveEventRequest'
+      responses:
+        '200':
+          description: 옮긴 일정
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/InvalidMove'
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /calendar:
+    get:
+      tags: [일정]
+      operationId: getCalendar
+      summary: 캘린더 조회
+      description: |
+        기간에 발생이 하나라도 걸치는 일정을 준다. 볼 수 있는 일정의 범위는 `GET /events`와 같다.
+        반복 일정은 한 건이고, 기간에 걸치는 모든 발생을 `occurrences`에 담는다(LY-6).
+        표시 대상 체크(FR-18)는 화면이 `owner`와 `category.id`로 숨긴다(LY-12).
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: 기간의 시작일
+          schema:
+            $ref: '#/components/schemas/DateString'
+          example: "2027-02-28"
+        - name: to
+          in: query
+          required: true
+          description: 기간의 종료일. 이날을 포함한다. 시작일부터 세어 최대 42일이다.
+          schema:
+            $ref: '#/components/schemas/DateString'
+          example: "2027-04-03"
+      responses:
+        '200':
+          description: 기간의 일정과 오늘 날짜
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarResponse'
+              example:
+                today: "2027-03-10"
+                events:
+                  - id: 4
+                    owner: null
+                    category: { id: 2, name: "업무" }
+                    title: "팀 회의"
+                    startDate: "2027-03-01"
+                    startTime: "10:00"
+                    endDate: "2027-03-01"
+                    endTime: "11:00"
+                    repeat: weekly
+                    repeatUntil: "2027-03-15"
+                    lastEndDate: "2027-03-15"
+                    lastEndTime: "11:00"
+                    status: inProgress
+                    occurrences:
+                      - { startDate: "2027-03-01", startTime: "10:00", endDate: "2027-03-01", endTime: "11:00" }
+                      - { startDate: "2027-03-08", startTime: "10:00", endDate: "2027-03-08", endTime: "11:00" }
+                      - { startDate: "2027-03-15", startTime: "10:00", endDate: "2027-03-15", endTime: "11:00" }
+                  - id: 7
+                    owner: { id: 2, displayName: "민수", email: "minsu@example.com" }
+                    category: { id: 4, name: "업무" }
+                    title: "신제품 출장"
+                    startDate: "2027-03-09"
+                    startTime: null
+                    endDate: "2027-03-11"
+                    endTime: null
+                    repeat: none
+                    repeatUntil: null
+                    lastEndDate: "2027-03-11"
+                    lastEndTime: null
+                    status: inProgress
+                    occurrences:
+                      - { startDate: "2027-03-09", startTime: null, endDate: "2027-03-11", endTime: null }
+        '400':
+          description: 기간이 없거나, 순서가 뒤바뀌었거나, 42일을 넘음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: invalidInput
+                errors:
+                  - field: to
+                    message: "한 번에 42일까지 조회할 수 있습니다."
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /share-requests:
+    post:
+      tags: [공유 요청]
+      operationId: sendRequest
+      summary: 공유 요청 보내기
+      description: |
+        상대방에게 일정을 보여 달라고 요청한다. 형식에 맞는 이메일은 모두 같은 경로로 처리하고 같은 모양으로 답한다(NFR-03, OP-7).
+        반대 방향의 요청이나 공유는 막지 않는다(SH-8).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendRequestRequest'
+      responses:
+        '201':
+          description: 보낸 요청. 보낸 요청 목록의 맨 위에 추가한다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SentShareRequest'
+        '400':
+          description: 입력 오류
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                several:
+                  summary: 이메일 형식과 빈 사유
+                  value:
+                    code: invalidInput
+                    errors:
+                      - field: recipientEmail
+                        message: "이메일 형식이 아닙니다. 이메일 전체를 입력해 주세요."
+                      - field: reason
+                        message: "사유를 입력해 주세요."
+                tooLong:
+                  summary: 길이 초과 (D48, SH-1)
+                  value:
+                    code: invalidInput
+                    errors:
+                      - field: recipientEmail
+                        message: "이메일은 30자 이내로 입력해 주세요."
+                      - field: reason
+                        message: "사유를 200자 이내로 줄여 주세요."
+                self:
+                  summary: 자신의 이메일 (SH-7)
+                  value:
+                    code: invalidInput
+                    errors:
+                      - field: recipientEmail
+                        message: "자신의 이메일로는 요청할 수 없습니다. 상대방의 이메일을 입력해 주세요."
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '409':
+          description: 대기 중인 요청이 있거나 이미 구독 중 (SH-8)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                pending:
+                  summary: 대기 중인 요청이 있음
+                  value:
+                    code: conflict
+                    errors:
+                      - field: recipientEmail
+                        message: "이 이메일에 보낸 요청이 대기 중입니다. 다시 보내려면 먼저 그 요청을 취소해 주세요."
+                subscribed:
+                  summary: 이미 구독 중
+                  value:
+                    code: conflict
+                    errors:
+                      - field: recipientEmail
+                        message: "이미 구독 중인 상대입니다. 아래 '구독 중'에서 확인해 주세요."
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /share-requests/sent:
+    get:
+      tags: [공유 요청]
+      operationId: listSentRequests
+      summary: 보낸 요청 목록
+      description: 최근에 보낸 것부터, 상태와 관계없이 모두 준다(임시, WQ3).
+      responses:
+        '200':
+          description: 보낸 요청
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SentShareRequestList'
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /share-requests/received:
+    get:
+      tags: [공유 요청]
+      operationId: listReceivedRequests
+      summary: 받은 요청 목록
+      description: 내 이메일로 온 요청 중 '대기'인 것만 준다(W-05, AU-6).
+      responses:
+        '200':
+          description: 받은 요청
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceivedShareRequestList'
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /share-requests/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/ShareRequestId'
+    post:
+      tags: [공유 요청]
+      operationId: cancelRequest
+      summary: 보낸 요청 취소
+      description: 보낸 사람만 '대기'인 요청을 취소한다(D28). 본문은 없다.
+      responses:
+        '204':
+          description: 취소했다.
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/RequestNotPending'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /share-requests/{id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/ShareRequestId'
+    post:
+      tags: [공유 요청]
+      operationId: approveRequest
+      summary: 받은 요청 승인
+      description: |
+        받은 사람만 할 수 있다. 공개할 카테고리를 하나 이상 고른다(SH-2). 실패하면 요청은 '대기'로 남는다.
+        공유의 ID는 이 요청의 ID와 같다(ED3).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveRequestRequest'
+      responses:
+        '204':
+          description: 승인했고 공유가 시작됐다.
+        '400':
+          description: 카테고리를 고르지 않음 (D37)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: invalidInput
+                errors:
+                  - field: categoryIds
+                    message: "공개할 카테고리를 하나 이상 골라 주세요."
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '404':
+          $ref: '#/components/responses/TargetOrCategoriesNotFound'
+        '409':
+          $ref: '#/components/responses/RequestNotPending'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /share-requests/{id}/reject:
+    parameters:
+      - $ref: '#/components/parameters/ShareRequestId'
+    post:
+      tags: [공유 요청]
+      operationId: rejectRequest
+      summary: 받은 요청 거절
+      description: 받은 사람만 '대기'인 요청을 거절한다(D27). 본문은 없다.
+      responses:
+        '204':
+          description: 거절했다.
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/RequestNotPending'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /shares:
+    get:
+      tags: [공유]
+      operationId: listShares
+      summary: 공유 중과 구독 중
+      description: |
+        활성 공유만 준다. 상대방이 끝낸 공유는 표시 없이 빠진다(임시, SQ2).
+        W-05, 표시 대상과 필터(3.4), DL-05~DL-07에서 쓴다. 공개되지 않은 카테고리는 이름도 담지 않는다.
+      responses:
+        '200':
+          description: 방향별 활성 공유
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareList'
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /shares/{id}/categories:
+    parameters:
+      - $ref: '#/components/parameters/ShareId'
+    put:
+      tags: [공유]
+      operationId: changeShareCategories
+      summary: 공개 카테고리 변경
+      description: |
+        소유자만 할 수 있다. 보낸 목록으로 전체를 바꾼다. 빈 배열이면 공유가 종료된다(SH-9, FR-15의 2번).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeShareCategoriesRequest'
+      responses:
+        '204':
+          description: 바꿨다. 빈 배열이었으면 공유가 종료됐다.
+        '400':
+          $ref: '#/components/responses/InvalidBody'
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '404':
+          $ref: '#/components/responses/TargetOrCategoriesNotFound'
+        '409':
+          $ref: '#/components/responses/ShareEnded'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /shares/{id}/stop:
+    parameters:
+      - $ref: '#/components/parameters/ShareId'
+    post:
+      tags: [공유]
+      operationId: stopShare
+      summary: 공유 중지
+      description: 소유자가 공유를 끝낸다(SH-6). 구독자가 부르면 404다. 본문은 없다.
+      responses:
+        '204':
+          description: 공유를 끝냈다.
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ShareEnded'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /shares/{id}/unsubscribe:
+    parameters:
+      - $ref: '#/components/parameters/ShareId'
+    post:
+      tags: [공유]
+      operationId: unsubscribe
+      summary: 구독 해지
+      description: 구독자가 공유를 끝낸다(SH-6). 소유자가 부르면 404다. 본문은 없다.
+      responses:
+        '204':
+          description: 구독을 해지했다.
+        '401':
+          $ref: '#/components/responses/LoginRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ShareEnded'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        `POST /token`에서 받은 액세스 토큰. 서명과 만료를 확인하고, 세션이 남아 있는지도 매번 확인한다(OP-1).
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+      description: 로그인할 때 받은 세션 쿠키. `/token`과 `/logout`에만 쓴다.
+
+  headers:
+    SessionCookie:
+      description: |
+        세션 쿠키. 만료는 세션과 같은 시각이며(Q21) `NODE_ENV=production`이면 `Secure`를 더한다. `Domain`은 지정하지 않는다(OP-4).
+      schema:
+        type: string
+      example: "session=<세션 값>; Path=/; Expires=Wed, 31 Mar 2027 00:00:00 GMT; HttpOnly; SameSite=Lax"
+    ClearedSessionCookie:
+      description: 세션 쿠키를 지운다. `NODE_ENV=production`이면 `Secure`를 더한다.
+      schema:
+        type: string
+      example: "session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax"
+
+  parameters:
+    CategoryId:
+      name: id
+      in: path
+      required: true
+      description: 카테고리 ID
+      schema:
+        $ref: '#/components/schemas/Id'
+      example: 2
+    EventId:
+      name: id
+      in: path
+      required: true
+      description: 일정 ID
+      schema:
+        $ref: '#/components/schemas/Id'
+      example: 4
+    ShareRequestId:
+      name: id
+      in: path
+      required: true
+      description: 공유 요청 ID
+      schema:
+        $ref: '#/components/schemas/Id'
+      example: 2
+    ShareId:
+      name: id
+      in: path
+      required: true
+      description: 공유 ID. 근거 요청의 ID와 같다(ED3).
+      schema:
+        $ref: '#/components/schemas/Id'
+      example: 2
+
+  responses:
+    LoginRequired:
+      description: 로그인하지 않았거나, 토큰이나 세션이 없거나 만료됐거나 무효다. 이유를 구분하지 않는다.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: loginRequired
+            errors:
+              - field: null
+                message: "로그인해 주세요."
+    OriginNotAllowed:
+      description: '`Origin`이 없거나 허용 목록에 없다(OP-5).'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: originNotAllowed
+            errors:
+              - field: null
+                message: "허용하지 않은 주소에서 보낸 요청입니다."
+    NotFound:
+      description: 대상이 없거나 권한이 없다. 둘을 구분하지 않는다(LY-18).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: notFound
+            errors:
+              - field: null
+                message: "대상을 찾을 수 없습니다."
+    ServerError:
+      description: |
+        예상하지 못한 오류. 항상 같은 문구이며 내부 내용을 담지 않는다(OP-14).
+        화면은 네트워크 오류일 때와 똑같이 와이어프레임의 실패 문구(3.2, 드래그, DL-08)를 직접 보여준다.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: serverError
+            errors:
+              - field: null
+                message: "잠시 뒤 다시 시도해 주세요."
+    InvalidBody:
+      description: 본문의 모양이나 타입이 틀렸다(CN-12). 화면에서는 생기지 않는다.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: invalidInput
+            errors:
+              - field: null
+                message: "요청의 형식이 맞지 않습니다."
+    InvalidCategoryName:
+      description: 이름이 비었거나 10자를 넘음 (D48)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            empty:
+              summary: 비어 있음
+              value:
+                code: invalidInput
+                errors:
+                  - field: name
+                    message: "카테고리 이름을 입력해 주세요."
+            tooLong:
+              summary: 10자 초과
+              value:
+                code: invalidInput
+                errors:
+                  - field: name
+                    message: "카테고리 이름은 10자 이내로 입력해 주세요."
+    DuplicateCategoryName:
+      description: '내게 이미 있는 이름이다(CA-3). ''기본''이라는 이름도 여기에 해당한다.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: conflict
+            errors:
+              - field: name
+                message: "'업무'는 이미 있는 카테고리입니다. 다른 이름을 입력해 주세요."
+    CategoryNotFound:
+      description: 카테고리가 없거나 본인 것이 아님 (LY-17, LY-18)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: notFound
+            errors:
+              - field: categoryId
+                message: "대상을 찾을 수 없습니다."
+    TargetOrCategoriesNotFound:
+      description: 대상이 없거나 권한이 없음. 또는 고른 카테고리 중 하나라도 본인 것이 아님 (LY-17, LY-18)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            target:
+              summary: 요청이나 공유
+              value:
+                code: notFound
+                errors:
+                  - field: null
+                    message: "대상을 찾을 수 없습니다."
+            categories:
+              summary: 카테고리
+              value:
+                code: notFound
+                errors:
+                  - field: categoryIds
+                    message: "대상을 찾을 수 없습니다."
+    InvalidEvent:
+      description: 입력 오류. 어긴 것을 모두 담는다.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            several:
+              summary: 빈 제목과 하나만 넣은 시간 (D48, D30). 시간은 비어 있는 쪽을 가리킨다
+              value:
+                code: invalidInput
+                errors:
+                  - field: title
+                    message: "제목을 입력해 주세요."
+                  - field: endTime
+                    message: "시작 시간과 종료 시간을 함께 입력하거나 모두 비워 주세요."
+            titleTooLong:
+              summary: 제목이 30자 초과 (D48)
+              value:
+                code: invalidInput
+                errors:
+                  - field: title
+                    message: "제목은 30자 이내로 입력해 주세요."
+            emptyDates:
+              summary: 일자가 비어 있음 (EV-3)
+              value:
+                code: invalidInput
+                errors:
+                  - field: startDate
+                    message: "시작일자를 선택해 주세요."
+                  - field: endDate
+                    message: "종료일자를 선택해 주세요."
+            endBeforeStart:
+              summary: 종료가 시작보다 빠름 (EV-4)
+              value:
+                code: invalidInput
+                errors:
+                  - field: endDate
+                    message: "종료를 시작과 같거나 늦은 때로 고쳐 주세요."
+            repeatUntilTooEarly:
+              summary: 반복 종료일이 시작일자보다 빠름 (D34)
+              value:
+                code: invalidInput
+                errors:
+                  - field: repeatUntil
+                    message: "반복 종료일을 시작일자와 같거나 늦은 날짜로 고쳐 주세요."
+            tooLongForRepeat:
+              summary: 한 발생이 반복 주기보다 김 (RE-6, Q11)
+              value:
+                code: invalidInput
+                errors:
+                  - field: repeat
+                    message: "매일 반복은 한 번에 24시간까지입니다. 기간을 줄이거나 반복을 바꿔 주세요."
+    InvalidMove:
+      description: |
+        30분 단위가 아닌 분, 시간이 없는 일정의 분 이동(Q16), 발생이 없는 날짜, 네 자리 연도를 벗어나는 이동
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: invalidInput
+            errors:
+              - field: minutes
+                message: "시간이 없는 일정은 날짜만 옮길 수 있습니다."
+    RequestNotPending:
+      description: |
+        요청이 '대기'가 아니다(LY-20). 승인할 때는 그 사이 같은 방향의 활성 공유가 생긴 경우도 포함한다(ERD 5장).
+        화면은 문구를 보여주고 목록을 다시 불러온다.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            cancelled:
+              summary: 승인이나 거절을 하는 사이 요청자가 취소함
+              value:
+                code: conflict
+                errors:
+                  - field: null
+                    message: "요청자가 취소한 요청이라 처리할 수 없습니다."
+            handled:
+              summary: 그 밖에 이미 처리된 요청
+              value:
+                code: conflict
+                errors:
+                  - field: null
+                    message: "이미 처리된 요청입니다."
+    ShareEnded:
+      description: 이미 끝난 공유다(LY-20). 화면은 목록을 다시 불러온다.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: conflict
+            errors:
+              - field: null
+                message: "이미 끝난 공유입니다."
+
+  schemas:
+    # ---------- 공통 값 ----------
+    Id:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+      example: 2
+    DateString:
+      type: string
+      format: date
+      pattern: '^\d{4}-\d{2}-\d{2}$'
+      description: 한국 표준시의 날짜. `2027-02-30`처럼 없는 날짜는 400이다.
+      example: "2027-03-01"
+    NullableDateString:
+      type: string
+      format: date
+      nullable: true
+      pattern: '^\d{4}-\d{2}-\d{2}$'
+      description: 한국 표준시의 날짜 또는 null
+      example: "2027-03-15"
+    NullableTimeString:
+      type: string
+      nullable: true
+      pattern: '^([01]\d|2[0-3]):[0-5]\d$'
+      description: 한국 표준시의 시각. 24시간제이며 초는 없다. 시간이 없는 일정이면 null이고 `00:00`으로 바꾸지 않는다.
+      example: "10:00"
+    Email:
+      type: string
+      maxLength: 30
+      description: 앞뒤 공백을 지우고 소문자로 바꾼 이메일 (D14)
+      example: "minsu@example.com"
+    EmailInput:
+      type: string
+      description: |
+        이메일. 서버가 앞뒤 공백을 지우고 소문자로 바꾼 뒤(CN-13, D14) 형식과 30자 이내인지 확인한다(D48).
+        입력값에는 공백이 더 있을 수 있어 `maxLength`와 `format`을 적지 않았다.
+      example: "jieun@example.com"
+    DisplayName:
+      type: string
+      minLength: 1
+      maxLength: 10
+      pattern: '\S'
+      description: 표시 이름. 공백만으로는 안 되고 10자까지다(D48). 다른 사용자와 같아도 된다(Q13).
+      example: "민수"
+    EventTitle:
+      type: string
+      minLength: 1
+      maxLength: 30
+      pattern: '\S'
+      description: 제목. 공백만으로는 안 되고 30자까지다(D48).
+      example: "팀 회의"
+    Reason:
+      type: string
+      minLength: 1
+      maxLength: 200
+      pattern: '\S'
+      description: 요청 사유. 공백만으로는 안 되고 200자까지다(SH-1, Q12).
+      example: "3월 회의 시간을 잡으려고 업무 일정을 보고 싶습니다"
+    Repeat:
+      type: string
+      enum: [none, daily, weekly, monthly, yearly]
+      description: 반복 주기. 없음, 매일, 매주, 매월, 매년 (RE-1)
+      example: weekly
+    EventStatus:
+      type: string
+      enum: [notStarted, inProgress, completed, overdue]
+      description: 진행 상태. 시작 전, 진행 중, 완료, 기한 경과. 서버가 현재 시각으로 판정한다(도메인 4.1).
+      example: inProgress
+    EventSort:
+      type: string
+      enum: [startAsc, startDesc, endAsc, endDesc]
+      default: startAsc
+      description: 시작일시 오름차순과 내림차순, 종료일시 오름차순과 내림차순 (D41)
+    ShareRequestStatus:
+      type: string
+      enum: [pending, approved, rejected, cancelled]
+      description: 요청 상태. 대기, 승인, 거절, 취소 (도메인 4.2)
+      example: pending
+    MoveDays:
+      type: integer
+      description: 옮긴 날짜 수
+      example: 2
+    MoveMinutes:
+      type: integer
+      multipleOf: 30
+      description: 옮긴 분. 음수일 수 있다. 시간이 없는 일정과 월 뷰에서는 0이다(Q16).
+      example: 0
+
+    # ---------- 오류 ----------
+    ErrorCode:
+      type: string
+      enum: [invalidInput, loginRequired, originNotAllowed, notFound, conflict, serverError]
+      description: |
+        상태 코드와 하나씩 짝을 이룬다.
+        400 `invalidInput`, 401 `loginRequired`, 403 `originNotAllowed`, 404 `notFound`, 409 `conflict`, 500 `serverError`
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [code, errors]
+      description: 모든 오류의 모양 (CN-14)
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        errors:
+          type: array
+          minItems: 1
+          description: 어긴 것을 모두 담는다. 한 입력란이 여러 번 나올 수 있다.
+          items:
+            $ref: '#/components/schemas/ErrorItem'
+    ErrorItem:
+      type: object
+      additionalProperties: false
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          nullable: true
+          description: 관련된 본문의 항목이나 쿼리의 이름. 특정한 입력란이 없으면 null이다.
+          example: title
+        message:
+          type: string
+          description: 화면에 그대로 보여줄 문구
+          example: "제목을 입력해 주세요."
+
+    # ---------- 인증과 내 정보 ----------
+    SignUpRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, displayName]
+      properties:
+        email:
+          $ref: '#/components/schemas/EmailInput'
+        password:
+          type: string
+          format: password
+          minLength: 8
+          description: 8자 이상이고 영문 대문자, 영문 소문자, 특수문자를 각각 하나 이상 포함한다(Q9). 특수문자는 ASCII 특수문자 32개다(Q24). 공백을 지우지 않는다.
+          example: "Calendar!"
+        displayName:
+          $ref: '#/components/schemas/DisplayName'
+      example:
+        email: "jieun@example.com"
+        password: "Calendar!"
+        displayName: "지은"
+    LogInRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          $ref: '#/components/schemas/EmailInput'
+        password:
+          type: string
+          format: password
+          description: 규칙을 확인하지 않고 저장된 값과 비교만 한다.
+          example: "Calendar!"
+    TokenResponse:
+      type: object
+      additionalProperties: false
+      required: [accessToken]
+      properties:
+        accessToken:
+          type: string
+          description: '`Authorization: Bearer` 헤더에 넣을 JWT'
+          example: "<액세스 토큰>"
+    Me:
+      type: object
+      additionalProperties: false
+      required: [email, displayName, today]
+      properties:
+        email:
+          $ref: '#/components/schemas/Email'
+        displayName:
+          $ref: '#/components/schemas/DisplayName'
+        today:
+          $ref: '#/components/schemas/DateString'
+      example:
+        email: "minsu@example.com"
+        displayName: "민수"
+        today: "2027-03-31"
+    WithdrawRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password:
+          type: string
+          format: password
+          description: 현재 비밀번호 (PA18)
+          example: "Calendar!"
+
+    # ---------- 카테고리 ----------
+    CategoryInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: |
+            서버가 앞뒤 공백을 지운 뒤 비었는지, 10자 이내인지, 내 다른 카테고리와 같은지 확인한다(CA-3, D46, D48).
+            대소문자가 다르면 다른 이름이다. 입력값에는 공백이 더 있을 수 있어 `maxLength`를 적지 않았다.
+          example: "업무"
+    CategoryName:
+      type: string
+      minLength: 1
+      maxLength: 10
+      description: 앞뒤 공백을 지운 카테고리 이름
+      example: "업무"
+    Category:
+      type: object
+      additionalProperties: false
+      required: [id, name, isDefault]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          $ref: '#/components/schemas/CategoryName'
+        isDefault:
+          type: boolean
+          description: '''기본'' 카테고리인지. true이면 이름 변경과 삭제를 보여주지 않는다(CA-4).'
+          example: false
+    CategoryList:
+      type: object
+      additionalProperties: false
+      required: [categories]
+      properties:
+        categories:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/Category'
+      example:
+        categories:
+          - { id: 1, name: "기본", isDefault: true }
+          - { id: 2, name: "업무", isDefault: false }
+    CategoryRef:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      description: 일정이나 공유에 붙는 카테고리. 다른 사용자의 것일 수 있다.
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          $ref: '#/components/schemas/CategoryName'
+
+    # ---------- 일정 ----------
+    CreateEventRequest:
+      type: object
+      additionalProperties: false
+      required: [title, categoryId, startDate, startTime, endDate, endTime, repeat, repeatUntil]
+      description: |
+        모든 항목을 보내고, 비운 것은 null로 보낸다. 스키마로 나타내지 못한 규칙은 아래와 같다.
+        - 시간은 둘 다 있거나 둘 다 null이다(D30).
+        - 종료는 시작보다 빠를 수 없다. 같은 것은 된다(EV-4).
+        - `repeatUntil`은 `repeat`가 `none`이면 null이어야 하고, 시작일자보다 빠를 수 없다(RE-1, D34).
+        - 한 발생의 길이는 매일 24시간, 매주 7일, 매월 28일, 매년 365일까지다(RE-6, Q11).
+      properties:
+        title:
+          $ref: '#/components/schemas/EventTitle'
+        categoryId:
+          $ref: '#/components/schemas/CategoryIdInput'
+        startDate:
+          $ref: '#/components/schemas/DateString'
+        startTime:
+          $ref: '#/components/schemas/NullableTimeString'
+        endDate:
+          $ref: '#/components/schemas/DateString'
+        endTime:
+          $ref: '#/components/schemas/NullableTimeString'
+        repeat:
+          $ref: '#/components/schemas/Repeat'
+        repeatUntil:
+          $ref: '#/components/schemas/NullableDateString'
+      example:
+        title: "기획안 초안"
+        categoryId: 2
+        startDate: "2027-03-01"
+        startTime: null
+        endDate: "2027-03-03"
+        endTime: null
+        repeat: none
+        repeatUntil: null
+    UpdateEventRequest:
+      type: object
+      additionalProperties: false
+      required: [title, categoryId, startDate, startTime, endDate, endTime, repeat, repeatUntil, completed]
+      description: '`CreateEventRequest`에 `completed`를 더한 것이다. 규칙은 같다. 반복 일정의 일시는 첫 발생의 것이다.'
+      properties:
+        title:
+          $ref: '#/components/schemas/EventTitle'
+        categoryId:
+          $ref: '#/components/schemas/CategoryIdInput'
+        startDate:
+          $ref: '#/components/schemas/DateString'
+        startTime:
+          $ref: '#/components/schemas/NullableTimeString'
+        endDate:
+          $ref: '#/components/schemas/DateString'
+        endTime:
+          $ref: '#/components/schemas/NullableTimeString'
+        repeat:
+          $ref: '#/components/schemas/Repeat'
+        repeatUntil:
+          $ref: '#/components/schemas/NullableDateString'
+        completed:
+          type: boolean
+          description: 완료 여부. DL-01의 완료 체크박스다.
+          example: false
+      example:
+        title: "팀 회의"
+        categoryId: 2
+        startDate: "2027-03-01"
+        startTime: "10:00"
+        endDate: "2027-03-01"
+        endTime: "11:00"
+        repeat: weekly
+        repeatUntil: "2027-03-15"
+        completed: false
+    CategoryIdInput:
+      type: integer
+      format: int32
+      nullable: true
+      minimum: 1
+      maximum: 2147483647
+      description: 내 카테고리의 ID. null이면 '기본'으로 저장한다(CA-2). 본인 것이 아니면 404다(LY-17).
+      example: 2
+    SetCompletedRequest:
+      type: object
+      additionalProperties: false
+      required: [completed]
+      properties:
+        completed:
+          type: boolean
+          description: true는 완료 표시, false는 해제
+          example: true
+    Event:
+      type: object
+      required:
+        - id
+        - owner
+        - category
+        - title
+        - startDate
+        - startTime
+        - endDate
+        - endTime
+        - repeat
+        - repeatUntil
+        - lastEndDate
+        - lastEndTime
+        - status
+      description: |
+        일정 한 건. 목록, 캘린더, 저장 응답이 함께 쓰며 DL-01과 DL-02에 필요한 값이 모두 있다.
+        구독자에게 주는 항목도 같다. SH-11의 제목, 기간(반복 포함), 카테고리, 진행 상태에
+        소유자와, 화면에서 구분하고 숨기는 데 쓰는 ID만 더했다(OP-10).
+        완료 여부는 `status`가 `completed`인지로 안다. 따로 담지 않는다.
+        `CalendarEvent`가 이 스키마를 넓혀 쓰므로 `additionalProperties`를 적지 않았지만, 다른 항목은 담지 않는다.
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        owner:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [id, displayName, email]
+          description: 내 일정이면 null이고, 공유받은 일정이면 소유자다. null이 아니면 읽기 전용이다. 항목은 `Owner`와 같다.
+          properties:
+            id:
+              $ref: '#/components/schemas/Id'
+            displayName:
+              $ref: '#/components/schemas/DisplayName'
+            email:
+              $ref: '#/components/schemas/Email'
+        category:
+          $ref: '#/components/schemas/CategoryRef'
+        title:
+          $ref: '#/components/schemas/EventTitle'
+        startDate:
+          $ref: '#/components/schemas/DateString'
+        startTime:
+          $ref: '#/components/schemas/NullableTimeString'
+        endDate:
+          $ref: '#/components/schemas/DateString'
+        endTime:
+          $ref: '#/components/schemas/NullableTimeString'
+        repeat:
+          $ref: '#/components/schemas/Repeat'
+        repeatUntil:
+          $ref: '#/components/schemas/NullableDateString'
+        lastEndDate:
+          type: string
+          format: date
+          nullable: true
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: |
+            마지막 발생의 종료일. 목록의 "종료"다. 반복이 아니면 `endDate`와 같고, 끝없이 반복하면 null이다(Q14).
+            첫 발생의 시작은 `startDate`와 `startTime`이다.
+          example: "2027-03-15"
+        lastEndTime:
+          type: string
+          nullable: true
+          pattern: '^([01]\d|2[0-3]):[0-5]\d$'
+          description: 마지막 발생의 종료 시간. 시간이 없는 일정이거나 끝없이 반복하면 null이다.
+          example: "11:00"
+        status:
+          $ref: '#/components/schemas/EventStatus'
+      example:
+        id: 4
+        owner: null
+        category: { id: 2, name: "업무" }
+        title: "팀 회의"
+        startDate: "2027-03-01"
+        startTime: "10:00"
+        endDate: "2027-03-01"
+        endTime: "11:00"
+        repeat: weekly
+        repeatUntil: "2027-03-15"
+        lastEndDate: "2027-03-15"
+        lastEndTime: "11:00"
+        status: inProgress
+    EventList:
+      type: object
+      additionalProperties: false
+      required: [events]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+    Occurrence:
+      type: object
+      additionalProperties: false
+      required: [startDate, startTime, endDate, endTime]
+      description: |
+        발생 한 번의 시작과 종료. 기간 밖으로 나간 부분도 자르지 않는다.
+        `endTime`이 `00:00`이면 끝나는 날에 표시하지 않는다(D47).
+      properties:
+        startDate:
+          $ref: '#/components/schemas/DateString'
+        startTime:
+          $ref: '#/components/schemas/NullableTimeString'
+        endDate:
+          $ref: '#/components/schemas/DateString'
+        endTime:
+          $ref: '#/components/schemas/NullableTimeString'
+    CalendarEvent:
+      description: '`Event`에 기간 안의 발생을 더한 것'
+      allOf:
+        - $ref: '#/components/schemas/Event'
+        - type: object
+          required: [occurrences]
+          properties:
+            occurrences:
+              type: array
+              minItems: 1
+              description: 기간에 걸치는 모든 발생. 시작이 빠른 순이다. 반복이 아니면 하나다.
+              items:
+                $ref: '#/components/schemas/Occurrence'
+    CalendarResponse:
+      type: object
+      additionalProperties: false
+      required: [today, events]
+      properties:
+        today:
+          $ref: '#/components/schemas/DateString'
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/CalendarEvent'
+    MoveEventRequest:
+      type: object
+      additionalProperties: false
+      required: [days, minutes]
+      description: 화면은 옮긴 만큼만 보낸다. 새 날짜를 계산해 보내지 않는다(LY-10).
+      properties:
+        days:
+          $ref: '#/components/schemas/MoveDays'
+        minutes:
+          $ref: '#/components/schemas/MoveMinutes'
+      example:
+        days: 2
+        minutes: 0
+    OccurrenceStart:
+      type: object
+      additionalProperties: false
+      required: [date, time]
+      description: 발생의 시작
+      properties:
+        date:
+          $ref: '#/components/schemas/DateString'
+        time:
+          $ref: '#/components/schemas/NullableTimeString'
+    StartChange:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      description: 옮기기 전과 후의 시작
+      properties:
+        from:
+          $ref: '#/components/schemas/OccurrenceStart'
+        to:
+          $ref: '#/components/schemas/OccurrenceStart'
+    MovePreview:
+      type: object
+      additionalProperties: false
+      required: [occurrence, first, repeatUntil, actualDate, movedDates]
+      description: |
+        DL-04에 필요한 값. `occurrence`는 "놓은 발생"이고 `to`는 놓은 자리다. `first`는 "첫 발생"이다.
+      properties:
+        occurrence:
+          $ref: '#/components/schemas/StartChange'
+        first:
+          $ref: '#/components/schemas/StartChange'
+        repeatUntil:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [from, to]
+          description: 반복 종료일의 전과 후. 없으면 null이고 그 줄을 뺀다.
+          properties:
+            from:
+              $ref: '#/components/schemas/DateString'
+            to:
+              $ref: '#/components/schemas/DateString'
+        actualDate:
+          type: string
+          format: date
+          nullable: true
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: |
+            끈 발생이 옮긴 뒤 실제로 나타나는 날. `occurrence.to.date`와 다르면 따로 알린다.
+            말일 맞춤 때문에 옮긴 반복 종료일을 넘어 발생이 없어지면 null이고 화면이 알린다(Q25). 매월과 매년에서만 다르거나 null일 수 있다.
+          example: "2027-04-30"
+        movedDates:
+          type: array
+          maxItems: 4
+          description: |
+            매월과 매년에서 옮긴 뒤의 날짜. 첫 발생, 그리고 끈 발생까지의 마지막 세 번이며 겹치는 날짜는 한 번만 담는다.
+            매일과 매주이면 빈 배열이고 화면은 이 부분을 뺀다.
+          items:
+            $ref: '#/components/schemas/DateString'
+
+    # ---------- 공유 ----------
+    Person:
+      type: object
+      additionalProperties: false
+      required: [displayName, email]
+      description: 요청자나 구독자
+      properties:
+        displayName:
+          $ref: '#/components/schemas/DisplayName'
+        email:
+          $ref: '#/components/schemas/Email'
+      example:
+        displayName: "지은"
+        email: "jieun@example.com"
+    Owner:
+      type: object
+      additionalProperties: false
+      required: [id, displayName, email]
+      description: 구독 중인 소유자. `id`는 표시 대상과 목록 필터에 쓴다.
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        displayName:
+          $ref: '#/components/schemas/DisplayName'
+        email:
+          $ref: '#/components/schemas/Email'
+      example:
+        id: 2
+        displayName: "민수"
+        email: "minsu@example.com"
+    SendRequestRequest:
+      type: object
+      additionalProperties: false
+      required: [recipientEmail, reason]
+      properties:
+        recipientEmail:
+          $ref: '#/components/schemas/EmailInput'
+        reason:
+          $ref: '#/components/schemas/Reason'
+      example:
+        recipientEmail: "minsu@example.com"
+        reason: "3월 회의 시간을 잡으려고 업무 일정을 보고 싶습니다"
+    SentShareRequest:
+      type: object
+      additionalProperties: false
+      required: [id, recipientEmail, reason, status, requestedDate]
+      description: 보낸 요청. 이 다섯 항목만 있으며 상대방에 관한 항목을 더하지 않는다(OP-8).
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        recipientEmail:
+          $ref: '#/components/schemas/Email'
+        reason:
+          $ref: '#/components/schemas/Reason'
+        status:
+          $ref: '#/components/schemas/ShareRequestStatus'
+        requestedDate:
+          $ref: '#/components/schemas/DateString'
+      example:
+        id: 2
+        recipientEmail: "minsu@example.com"
+        reason: "3월 회의 시간을 잡으려고 업무 일정을 보고 싶습니다"
+        status: pending
+        requestedDate: "2027-03-04"
+    SentShareRequestList:
+      type: object
+      additionalProperties: false
+      required: [shareRequests]
+      properties:
+        shareRequests:
+          type: array
+          items:
+            $ref: '#/components/schemas/SentShareRequest'
+      example:
+        shareRequests:
+          - id: 3
+            recipientEmail: "parkms@example.com"
+            reason: "동호회 일정을 같이 보고 싶어요"
+            status: pending
+            requestedDate: "2027-03-04"
+          - id: 2
+            recipientEmail: "minsu@example.com"
+            reason: "3월 회의 시간을 잡으려고 업무 일정을 보고 싶습니다"
+            status: approved
+            requestedDate: "2027-03-04"
+          - id: 1
+            recipientEmail: "minsu@example.com"
+            reason: "일정 좀 보여주세요"
+            status: cancelled
+            requestedDate: "2027-03-04"
+    ReceivedShareRequest:
+      type: object
+      additionalProperties: false
+      required: [id, requester, reason, requestedDate]
+      description: 받은 요청. 모두 '대기'이므로 상태를 담지 않는다.
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        requester:
+          $ref: '#/components/schemas/Person'
+        reason:
+          $ref: '#/components/schemas/Reason'
+        requestedDate:
+          $ref: '#/components/schemas/DateString'
+    ReceivedShareRequestList:
+      type: object
+      additionalProperties: false
+      required: [shareRequests]
+      properties:
+        shareRequests:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReceivedShareRequest'
+      example:
+        shareRequests:
+          - id: 2
+            requester: { displayName: "지은", email: "jieun@example.com" }
+            reason: "3월 회의 시간을 잡으려고 업무 일정을 보고 싶습니다"
+            requestedDate: "2027-03-04"
+    ApproveRequestRequest:
+      type: object
+      additionalProperties: false
+      required: [categoryIds]
+      properties:
+        categoryIds:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: 공개할 내 카테고리. 모두 본인 것이어야 한다(LY-17).
+          items:
+            $ref: '#/components/schemas/Id'
+          example: [4]
+    ChangeShareCategoriesRequest:
+      type: object
+      additionalProperties: false
+      required: [categoryIds]
+      properties:
+        categoryIds:
+          type: array
+          uniqueItems: true
+          description: 바꾼 뒤 공개할 내 카테고리 전체. 모두 본인 것이어야 한다(LY-17). 비면 공유가 종료된다.
+          items:
+            $ref: '#/components/schemas/Id'
+          example: [3, 4]
+    SharingItem:
+      type: object
+      additionalProperties: false
+      required: [id, subscriber, categories]
+      description: 내가 소유자인 공유
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        subscriber:
+          $ref: '#/components/schemas/Person'
+        categories:
+          type: array
+          minItems: 1
+          description: 공개 중인 내 카테고리
+          items:
+            $ref: '#/components/schemas/CategoryRef'
+    SubscriptionItem:
+      type: object
+      additionalProperties: false
+      required: [id, owner, categories]
+      description: 내가 구독자인 공유
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        owner:
+          $ref: '#/components/schemas/Owner'
+        categories:
+          type: array
+          minItems: 1
+          description: 내게 공개된 소유자의 카테고리
+          items:
+            $ref: '#/components/schemas/CategoryRef'
+    ShareList:
+      type: object
+      additionalProperties: false
+      required: [sharing, subscriptions]
+      properties:
+        sharing:
+          type: array
+          description: 공유 중. 내 일정을 보는 사람이다.
+          items:
+            $ref: '#/components/schemas/SharingItem'
+        subscriptions:
+          type: array
+          description: 구독 중. 내가 일정을 보는 사람이다.
+          items:
+            $ref: '#/components/schemas/SubscriptionItem'
+      example:
+        sharing: []
+        subscriptions:
+          - id: 2
+            owner: { id: 2, displayName: "민수", email: "minsu@example.com" }
+            categories:
+              - { id: 4, name: "업무" }
+          - id: 3
+            owner: { id: 3, displayName: "민수", email: "parkms@example.com" }
+            categories:
+              - { id: 6, name: "동호회" }
