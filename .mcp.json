@@ -7,6 +7,22 @@
         "-e",
         "process.env.POSTGRES_CONNECTION_STRING = process.env.DATABASE_URL; require('node:child_process').execSync('npx -y @henkey/postgres-mcp-server', { stdio: 'inherit' })"
       ]
+    },
+    "context7": {
+      "command": "npx",
+      "args": ["-y", "@upstash/context7-mcp"]
+    },
+    "playwright": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest"]
+    },
+    "playwright-edge": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest", "--browser", "msedge"]
+    },
+    "chrome-devtools": {
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp@latest"]
     }
   }
 }
