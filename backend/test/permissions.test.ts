@@ -18,6 +18,7 @@ type Route = {
 
 // 모든 라우트를 한 줄에 하나씩 적는다. structure.test.ts가 글자로 읽어 *-routes.ts와 대조한다 (TQ-3)
 const routes: Route[] = [
+  { route: 'GET /health', public: true },
   { route: 'POST /signup', public: true },
   { route: 'POST /login', public: true },
   { route: 'POST /token', public: true },
@@ -77,6 +78,12 @@ for (const { route, query = '', body: bodyOf } of routes.filter((each) => !each.
     }
   });
 }
+
+test('LY-13 GET /health: 토큰과 출처가 없어도 200이다', async () => {
+  const { status, body } = await server.request('GET', '/health', { origin: null });
+  assert.equal(status, 200);
+  assert.deepEqual(body, { status: 'ok', database: 'ok' });
+});
 
 test('NFR-02 GET /me: 토큰의 사용자 정보만 나온다', async () => {
   const today = '2027-03-01';

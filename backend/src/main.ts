@@ -6,7 +6,7 @@ import { createAccessTokens } from './infrastructure/access-token.ts';
 import { clock } from './infrastructure/clock.ts';
 import { readConfig } from './infrastructure/config.ts';
 import { passwordHasher } from './infrastructure/password-hasher.ts';
-import { createPool, createRepositories, createTransaction } from './infrastructure/postgres/db.ts';
+import { createDatabaseCheck, createPool, createRepositories, createTransaction } from './infrastructure/postgres/db.ts';
 import { sessionTokens } from './infrastructure/session-token.ts';
 import { createApp } from './presentation/app.ts';
 
@@ -27,6 +27,7 @@ const app = createApp({
   categories: createCategoryUseCases(deps),
   events: createEventUseCases(deps),
   shares: createShareUseCases(deps),
+  checkDatabase: createDatabaseCheck(pool),
   clock,
   // Swagger UI에서 보낸 로그인도 출처 확인(OP-5)을 통과하게 한다
   frontendOrigins: development ? [...config.frontendOrigins, `http://localhost:${config.port}`] : config.frontendOrigins,

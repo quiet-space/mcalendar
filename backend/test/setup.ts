@@ -10,7 +10,7 @@ import { createEventUseCases } from '../src/application/events.ts';
 import { createShareUseCases } from '../src/application/shares.ts';
 import { createAccessTokens } from '../src/infrastructure/access-token.ts';
 import { passwordHasher } from '../src/infrastructure/password-hasher.ts';
-import { createPool, createRepositories, createTransaction } from '../src/infrastructure/postgres/db.ts';
+import { createDatabaseCheck, createPool, createRepositories, createTransaction } from '../src/infrastructure/postgres/db.ts';
 import { sessionTokens } from '../src/infrastructure/session-token.ts';
 import { createApp } from '../src/presentation/app.ts';
 
@@ -137,18 +137,18 @@ export function captureLogs(t: TestContext): string[] {
   return lines;
 }
 
-export async function startServer({ now: start = '2027-03-01T09:00', secureCookie = false } = {}): Promise<TestServer> {
+export async function startServer({ now: start = '2027-03-01T09:00', secureCookie = false, database = pool } = {}): Promise<TestServer> {
   const inSeoul = (text: string) => Temporal.PlainDateTime.from(text).toZonedDateTime('Asia/Seoul');
   let now = inSeoul(start);
   const clock = () => now;
-  const deps = { ...createRepositories(pool), transaction: createTransaction(pool), clock };
+  const deps = { ...createRepositories(database), transaction: createTransaction(database), clock };
   const auth = createAuthUseCases({
     ...deps, passwordHasher, sessionTokens, accessTokens: createAccessTokens(privateKey),
     accessTokenTtlMinutes: 10, refreshTokenTtlDays: 30,
   });
   const server = createApp({
     auth, categories: createCategoryUseCases(deps), events: createEventUseCases(deps), shares: createShareUseCases(deps),
-    clock, frontendOrigins: origins, secureCookie,
+    checkDatabase: createDatabaseCheck(database), clock, frontendOrigins: origins, secureCookie,
   }).listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
 

@@ -28,6 +28,7 @@ test('BE-03 main.ts로 서버가 뜨고, 같은 포트로 또 띄우면 오류�
   const [output] = await once(server.stdout, 'data');
   assert.match(String(output), new RegExp(`^http://localhost:${port}에서 실행 중입니다\\.`));
 
+  assert.equal((await fetch(`http://localhost:${port}/health`)).status, 200);
   const unknown = await fetch(`http://localhost:${port}/nothing`);
   assert.equal(unknown.status, 401);
   assert.equal((await unknown.json() as { code: string }).code, 'loginRequired');

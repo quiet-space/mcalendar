@@ -1,12 +1,12 @@
 # MCalendar API 스펙 (OpenAPI 3.0.3)
 #
-# 현재 버전: 0.1.2
-# 최종 수정일: 2026-12-30
+# 현재 버전: 0.1.5
+# 최종 수정일: 2026-12-31
 #
 # 근거 문서
 #   docs/1-domain-definition.md 0.13, docs/2-prd.md 0.12, docs/3-user-scenario.md 0.4,
-#   docs/4-wireframe.md 0.6, docs/5-project-principle.md 0.13, docs/7-erd.md 0.5,
-#   docs/8-plan.md 0.7 (2.2 라우트 목록이 API의 전체 범위다),
+#   docs/4-wireframe.md 0.6, docs/5-project-principle.md 0.20, docs/7-erd.md 0.5,
+#   docs/8-plan.md 0.11 (2.2 라우트 목록이 API의 전체 범위다),
 #   backend/src/infrastructure/postgres/schema.sql
 #
 # 변경 이력
@@ -14,6 +14,8 @@
 #
 #   | 버전  | 날짜       | 변경 내용                              |
 #   |-------|------------|----------------------------------------|
+#   | 0.1.5 | 2026-12-31 | 구현과 대조: 목록의 순서, 공백 처리, 본문 크기와 확인 순서, 기간이 빠진 캘린더 오류, 개발 모드의 문서 화면을 적음. 형식 변경 없음 |
+#   | 0.1.4 | 2026-12-31 | 서버 상태 확인 `GET /health` 추가(데이터베이스 연결 포함) |
 #   | 0.1.3 | 2026-12-30 | 문서에 없던 입력 오류 문구를 예에 추가(비밀번호, 기간, 이동, 반복 종료일). 형식 변경 없음 |
 #   | 0.1.2 | 2026-12-30 | Q24, Q25(이전 WQ9) 확정. 임시 표시 제거. 형식 변경 없음 |
 #   | 0.1.1 | 2026-12-30 | 문서와 정합성 점검. 임시안 ID(Q24, WQ9) 표시. 형식 변경 없음 |
@@ -23,7 +25,7 @@ openapi: 3.0.3
 
 info:
   title: MCalendar API
-  version: 0.1.3
+  version: 0.1.5
   description: |
     자신의 일정을 관리하고, 공유를 요청해 승인받은 일정을 함께 보는 앱의 API다.
     규칙 ID(AU, CA, EV, RE, SH, VW, D, Q, LY, CN, OP 등)의 뜻은 `docs`의 문서를 따른다.
@@ -32,15 +34,20 @@ info:
     **인증 (OP-1~OP-5, OP-24)**
     1. `POST /login`이 세션 쿠키를 준다. 응답에 액세스 토큰은 없다.
     2. `POST /token`이 세션 쿠키를 확인하고 액세스 토큰을 준다.
-    3. 그 밖의 API는 `Authorization: Bearer` 헤더로 부른다. 쿠키만 보내면 401이다.
+    3. `GET /health`와 `POST /signup`은 인증 없이, 그 밖의 API는 `Authorization: Bearer` 헤더로 부른다. 쿠키만 보내면 401이다.
     4. 401을 받으면 토큰을 한 번만 다시 받아 재시도한다. `POST /token`이 401이면 로그인 화면으로 간다.
 
     `/login`, `/token`, `/logout`은 `Origin`이 `FRONTEND_ORIGINS`에 없거나 빠져 있으면 403이다.
     화면은 이 셋에만 `credentials: "include"`를 쓴다.
 
+    `NODE_ENV=development`이면 `/docs`에서 이 스펙을 Swagger UI로 볼 수 있고, 서버 자신의 주소도 허용한 출처로 본다.
+
     **날짜와 시간 (4.2)**
     일정의 날짜와 시간은 한국 표준시의 벽시계 값이며 `"2027-03-01"`, `"10:00"` 문자열이다.
     UTC로 바꾸지 않는다. 시간이 없는 일정은 시작 시간과 종료 시간이 둘 다 `null`이다.
+
+    **글자 입력**
+    이메일과 카테고리 이름만 앞뒤 공백을 지운다. 비밀번호, 표시 이름, 제목, 사유는 받은 그대로 쓴다.
 
     **저장한 뒤의 응답**
     - 등록은 201, 수정은 200이며 본문은 저장된 항목이다.
@@ -48,16 +55,19 @@ info:
     - 화면이 쓸 값이 없는 가입, 로그인, 로그아웃, 탈퇴도 204다.
 
     **오류 (CN-14, CN-15)**
-    - 오류의 본문은 모두 `ErrorResponse`다.
+    - 오류의 본문은 모두 `ErrorResponse`다. `GET /health`의 503만 `HealthResponse`다.
     - 권한이 없으면 대상이 없을 때와 똑같이 404다(LY-18). 요청에 담은 카테고리가 본인 것이 아닐 때도 같다(LY-17).
     - 경로의 ID가 양의 정수가 아니거나 범위를 벗어나도 404다.
-    - JSON이 아니거나, 스키마에 없는 항목이 있거나, 타입이 다르면 400이다(CN-12).
+    - JSON이 아니거나, 스키마에 없는 항목이 있거나, 타입이 다르면 400이다(CN-12). 본문이 100KB를 넘어도 같다.
+    - 본문이 JSON인지는 로그인보다 먼저 확인하므로, 깨진 JSON은 토큰이 없어도 401이 아니라 400이다.
 
 servers:
   - url: http://localhost:3000
     description: 개발
 
 tags:
+  - name: 상태
+    description: 서버 상태 확인
   - name: 인증
     description: 가입, 로그인, 토큰, 로그아웃 (FR-01, FR-02)
   - name: 내 정보
@@ -75,6 +85,31 @@ security:
   - bearerAuth: []
 
 paths:
+  /health:
+    get:
+      tags: [상태]
+      operationId: checkHealth
+      summary: 서버 상태 확인
+      description: |
+        서버와 데이터베이스의 연결 상태를 알린다. 데이터베이스가 3초 안에 답하지 않으면 실패로 본다.
+        연동하는 외부 API나 다른 백엔드는 없다. 연동하게 되면 응답에 항목을 더한다.
+      security: []
+      responses:
+        '200':
+          description: 모두 정상이다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example: { status: ok, database: ok }
+        '503':
+          description: 데이터베이스에 연결할 수 없다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example: { status: error, database: error }
+
   /signup:
     post:
       tags: [인증]
@@ -448,7 +483,7 @@ paths:
           in: query
           description: |
             정렬. 시작은 첫 발생의 시작, 종료는 마지막 발생의 종료다. 끝없이 반복하면 종료가 가장 늦은 것으로 본다(Q14).
-            보내지 않으면 시작일시 오름차순이다(임시, SQ4).
+            보내지 않으면 시작일시 오름차순이다(임시, SQ4). 일시가 같으면 정렬 방향과 관계없이 ID가 작은 것이 먼저다.
           schema:
             $ref: '#/components/schemas/EventSort'
       responses:
@@ -750,6 +785,7 @@ paths:
       description: |
         기간에 발생이 하나라도 걸치는 일정을 준다. 볼 수 있는 일정의 범위는 `GET /events`와 같다.
         반복 일정은 한 건이고, 기간에 걸치는 모든 발생을 `occurrences`에 담는다(LY-6).
+        일정은 시작일시가 아니라 ID 순이다.
         표시 대상 체크(FR-18)는 화면이 `owner`와 `category.id`로 숨긴다(LY-12).
       parameters:
         - name: from
@@ -814,11 +850,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-              example:
-                code: invalidInput
-                errors:
-                  - field: to
-                    message: "한 번에 42일까지 조회할 수 있습니다."
+              examples:
+                tooLong:
+                  summary: 42일을 넘음
+                  value:
+                    code: invalidInput
+                    errors:
+                      - field: to
+                        message: "한 번에 42일까지 조회할 수 있습니다."
+                missing:
+                  summary: 기간이 없음. 빠진 항목마다 하나씩 담는다
+                  value:
+                    code: invalidInput
+                    errors:
+                      - field: from
+                        message: "시작일과 종료일을 함께 입력해 주세요."
+                      - field: to
+                        message: "시작일과 종료일을 함께 입력해 주세요."
         '401':
           $ref: '#/components/responses/LoginRequired'
         '500':
@@ -926,7 +974,7 @@ paths:
       tags: [공유 요청]
       operationId: listReceivedRequests
       summary: 받은 요청 목록
-      description: 내 이메일로 온 요청 중 '대기'인 것만 준다(W-05, AU-6).
+      description: 내 이메일로 온 요청 중 '대기'인 것만 최근에 온 것부터 준다(W-05, AU-6).
       responses:
         '200':
           description: 받은 요청
@@ -1026,6 +1074,7 @@ paths:
       description: |
         활성 공유만 준다. 상대방이 끝낸 공유는 표시 없이 빠진다(임시, SQ2).
         W-05, 표시 대상과 필터(3.4), DL-05~DL-07에서 쓴다. 공개되지 않은 카테고리는 이름도 담지 않는다.
+        공유는 ID 순이고, 카테고리는 '기본'이 맨 앞이고 나머지는 추가한 순서다.
       responses:
         '200':
           description: 방향별 활성 공유
@@ -1422,6 +1471,20 @@ components:
                 message: "이미 끝난 공유입니다."
 
   schemas:
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status, database]
+      properties:
+        status:
+          type: string
+          enum: [ok, error]
+          description: 하나라도 실패하면 error
+        database:
+          type: string
+          enum: [ok, error]
+          description: PostgreSQL 연결 상태
+
     # ---------- 공통 값 ----------
     Id:
       type: integer
@@ -1433,7 +1496,7 @@ components:
       type: string
       format: date
       pattern: '^\d{4}-\d{2}-\d{2}$'
-      description: 한국 표준시의 날짜. `2027-02-30`처럼 없는 날짜는 400이다.
+      description: 한국 표준시의 날짜. `2027-02-30`처럼 없는 날짜와 0000년은 400이다.
       example: "2027-03-01"
     NullableDateString:
       type: string
@@ -1962,6 +2025,7 @@ components:
           maxItems: 4
           description: |
             매월과 매년에서 옮긴 뒤의 날짜. 첫 발생, 그리고 끈 발생까지의 마지막 세 번이며 겹치는 날짜는 한 번만 담는다.
+            옮긴 반복 종료일을 넘은 날짜는 뺀다.
             매일과 매주이면 빈 배열이고 화면은 이 부분을 뺀다.
           items:
             $ref: '#/components/schemas/DateString'

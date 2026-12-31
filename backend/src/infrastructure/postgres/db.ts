@@ -1,3 +1,4 @@
+import { setTimeout } from 'node:timers/promises';
 import pg from 'pg';
 import type { Repositories, Transaction } from '../../application/ports.ts';
 import { createCategoryRepository } from './category-repository.ts';
@@ -17,6 +18,18 @@ export function createPool(databaseUrl: string): pg.Pool {
   // 빌려 간 연결이 질의 사이에 끊긴 경우. 다음 질의가 실패로 알려준다
   pool.on('connect', (client) => client.on('error', () => {}));
   return pool;
+}
+
+// 응답 없이 멈춘 데이터베이스도 3초 안에 false로 알린다. query_timeout은 멈춘 연결을 풀에서 버리게 한다
+export function createDatabaseCheck(pool: pg.Pool): () => Promise<boolean> {
+  const query = { text: 'SELECT 1', query_timeout: 3_000 };
+  return () => Promise.race([
+    pool.query(query).then(() => true, (error: Error & { code?: string }) => {
+      console.error(`database health check failed code=${error.code ?? '-'}`); // OP-13
+      return false;
+    }),
+    setTimeout(3_000, false, { ref: false }),
+  ]);
 }
 
 export function createRepositories(db: Queryable): Repositories {

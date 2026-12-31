@@ -10,11 +10,12 @@ import { createCategoryRoutes } from './category-routes.ts';
 import { createCors, createOriginCheck } from './cors.ts';
 import { createErrorHandler, notFound } from './errors.ts';
 import { createEventRoutes } from './event-routes.ts';
+import { createHealthRoutes } from './health-routes.ts';
 import { createRequireLogin } from './session.ts';
 import { createShareRoutes } from './share-routes.ts';
 
-export function createApp({ auth, categories, events, shares, clock, frontendOrigins, secureCookie, apiDocs = false }: {
-  auth: AuthUseCases; categories: CategoryUseCases; events: EventUseCases; shares: ShareUseCases; clock: Clock; frontendOrigins: string[]; secureCookie: boolean; apiDocs?: boolean;
+export function createApp({ auth, categories, events, shares, checkDatabase, clock, frontendOrigins, secureCookie, apiDocs = false }: {
+  auth: AuthUseCases; categories: CategoryUseCases; events: EventUseCases; shares: ShareUseCases; checkDatabase: () => Promise<boolean>; clock: Clock; frontendOrigins: string[]; secureCookie: boolean; apiDocs?: boolean;
 }): Express {
   const app = express();
   app.disable('x-powered-by');
@@ -33,6 +34,7 @@ export function createApp({ auth, categories, events, shares, clock, frontendOri
   if (apiDocs) useApiDocs(app);
   app.use(express.json());
 
+  app.use(createHealthRoutes(checkDatabase));
   app.use(createPublicAuthRoutes(auth, createOriginCheck(frontendOrigins), secureCookie));
   app.use(createRequireLogin(auth)); // 아래의 라우트는 모두 로그인이 필요하다 (LY-13)
   app.use(createAuthRoutes(auth));

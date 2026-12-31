@@ -4,6 +4,7 @@ import type { EventStatus } from '../domain/status.ts';
 
 export type ErrorCode = 'invalidInput' | 'loginRequired' | 'originNotAllowed' | 'notFound' | 'conflict' | 'serverError';
 export type ErrorResponse = { code: ErrorCode; errors: FieldError[] };
+export type HealthResponse = { status: 'ok' | 'error'; database: 'ok' | 'error' };
 export type TokenResponse = { accessToken: string };
 export type Me = { email: string; displayName: string; today: string };
 export type EventResponse = Schedule & {

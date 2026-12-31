@@ -34,7 +34,7 @@ test('LY-4, TQ-3 스펙의 라우트와 권한 표의 라우트가 같다', () =
     if (method) documented.push(`${method.toUpperCase()} ${path}`);
   }
   const tested = [...read('test/permissions.test.ts').matchAll(/^\s*\{ route: '([^']+)'/gm)].map(([, route]) => route);
-  assert.equal(documented.length, 28);
+  assert.equal(documented.length, 29);
   assert.deepEqual(tested.toSorted(), documented.toSorted());
 });
 
@@ -57,6 +57,7 @@ test('OP-10, SH-11, LY-4 응답의 항목이 스펙과 정확히 같다', async 
   const error = (await server.request('GET', '/me')).body;
   const schemas = schemaKeys();
   const responses: [string, object][] = [
+    ['HealthResponse', await succeed(server.request('GET', '/health'))],
     ['TokenResponse', await succeed(server.request('POST', '/token', { cookie: user.cookie }))], ['Me', await get(user, '/me')],
     ['CategoryList', categories], ['Category', categories.categories[0]],
     ['Event', created], ['EventList', events], ['Event', events.events[0]], ['Owner', events.events[0].owner], ['CategoryRef', events.events[0].category],
