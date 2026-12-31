@@ -30,7 +30,7 @@ export function CategoriesPage() {
 
   function closeEditor(id: number) {
     setEditing((current) => (current === id ? undefined : current));
-    setEdited(id);
+    setEdited(document.activeElement?.id === 'new-category' ? undefined : id);
   }
 
   return (
@@ -82,6 +82,11 @@ function NameForm({ category, onSaved, onStale, onCancel }: NameFormProps) {
   const messages = error?.messagesFor('name') ?? [];
   const id = category ? `rename-${category.id}` : 'new-category';
 
+  /** 저장하는 사이 다른 입력란으로 옮겨 갔으면 입력을 가로채지 않는다 */
+  function focusInput() {
+    if (!document.activeElement?.matches('input')) input.current?.focus();
+  }
+
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -91,12 +96,12 @@ function NameForm({ category, onSaved, onStale, onCancel }: NameFormProps) {
     try {
       await (category ? request('PATCH', `/categories/${category.id}`, body) : request('POST', '/categories', body));
       form.reset();
-      input.current?.focus();
+      focusInput();
       onSaved();
     } catch (caught) {
       const failure = caught as ApiError;
       setError(failure);
-      input.current?.focus();
+      focusInput();
       if (failure.status === 404 || failure.status === 409) onStale();
     }
     setSaving(false);
